@@ -90,7 +90,7 @@ class IconDownloadTests(unittest.TestCase):
 
             self.assertEqual((result.get_width(), result.get_height()), (256, 256))
             self.assertTrue(result.get_has_alpha())
-            self.assertEqual(target_path.read_bytes()[:8], b"\\x89PNG\\r\\n\\x1a\\n")
+            self.assertEqual(target_path.read_bytes()[:8], bytes.fromhex("89504e470d0a1a0a"))
 
 
 if __name__ == "__main__":
