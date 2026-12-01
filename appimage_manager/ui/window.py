@@ -800,7 +800,7 @@ class MainWindow(Adw.ApplicationWindow):
         if not self.current_record or str(self.current_record.path.resolve()) != appimage_path:
             return GLib.SOURCE_REMOVE
         if error:
-            self.toast(error)
+            self.toast(self._localize_error(error))
             return GLib.SOURCE_REMOVE
         if stored and self._icon_path_entry:
             self._syncing = True
@@ -1139,6 +1139,16 @@ class MainWindow(Adw.ApplicationWindow):
             "Некорректный raw .desktop:": "Invalid raw .desktop:",
             "Не найден unsquashfs (пакет squashfs-tools)": "unsquashfs is missing (install squashfs-tools)",
             "Не удалось прочитать SquashFS: ": "Could not read the SquashFS image: ",
+            "Версия приложения не найдена во встроенных метаданных. В AppImage нет обязательного универсального поля версии.": "The application version was not found in embedded metadata. AppImage does not require a universal version field.",
+            "Укажите полный HTTP- или HTTPS-адрес изображения": "Enter a full HTTP or HTTPS image URL",
+            "Размер изображения превышает 12 МБ": "Image size exceeds 12 MB",
+            "Сервер вернул пустой файл": "The server returned an empty file",
+            "Сервер вернул HTTP ": "The server returned HTTP ",
+            "Не удалось загрузить изображение: ": "Could not download image: ",
+            "Истекло время ожидания загрузки изображения": "Image download timed out",
+            "Сервер перенаправил запрос на неподдерживаемый адрес": "The server redirected to an unsupported address",
+            "Сервер вернул файл, который не удалось распознать как изображение": "The server returned a file that is not a supported image",
+            "Не удалось загрузить GdkPixbuf для обработки изображения": "Could not load GdkPixbuf to process the image",
             "Строка ": "Line ",
             ": ожидалось значение в формате ключ=значение": ": expected key=value",
             ": пустое имя ключа": ": empty key name",
