@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import os
 from dataclasses import dataclass, field
+from typing import Callable
 from pathlib import Path
 
 from .appimage import AppImageInspector, AppImageMetadata
@@ -25,6 +26,62 @@ class AppImageScanner:
     def __init__(self, inspector: AppImageInspector | None = None):
         self.inspector = inspector or AppImageInspector()
         self._metadata_cache: dict[str, tuple[int, int, int, AppImageMetadata]] = {}
+
+    def discover_appimages(
+        self,
+        exclude_dir: str | Path,
+        root: str | Path = "/",
+        progress: Callable[[str], None] | None = None,
+    ) -> list[Path]:
+        """Recursively find AppImage ELF files, excluding the managed storage folder."""
+        excluded = Path(exclude_dir).expanduser().resolve()
+        scan_root = Path(root).expanduser().resolve()
+        excluded_system = {
+            Path("/proc"), Path("/sys"), Path("/dev"), Path("/run"), Path("/tmp"),
+        }
+
+        def is_within(path: Path, parent: Path) -> bool:
+            try:
+                path.relative_to(parent)
+                return True
+            except ValueError:
+                return False
+
+        found: list[Path] = []
+        for current, directories, filenames in os.walk(scan_root, topdown=True, followlinks=False):
+            current_path = Path(current)
+            retained: list[str] = []
+            for directory in directories:
+                candidate = current_path / directory
+                if candidate.is_symlink():
+                    continue
+                try:
+                    resolved = candidate.resolve()
+                except OSError:
+                    continue
+                if any(is_within(resolved, blocked) for blocked in excluded_system):
+                    continue
+                if is_within(resolved, excluded):
+                    continue
+                retained.append(directory)
+            directories[:] = retained
+
+            if progress:
+                progress(str(current_path))
+            for filename in filenames:
+                if Path(filename).suffix.casefold() != ".appimage":
+                    continue
+                candidate = current_path / filename
+                try:
+                    if candidate.is_symlink() or not candidate.is_file() or candidate.stat().st_size < 4096:
+                        continue
+                    with candidate.open("rb") as stream:
+                        if stream.read(4) != b"\\x7fELF":
+                            continue
+                    found.append(candidate)
+                except OSError:
+                    continue
+        return sorted(found, key=lambda path: str(path).casefold())
 
     def scan(self, settings: Settings) -> list[AppRecord]:
         image_dir = Path(settings.appimage_dir).expanduser()
