@@ -55,6 +55,7 @@ STRINGS = {
     "replace_appimage_confirmation": {"ru": "Заменить текущий файл «{current}» на содержимое файла «{source}»? Старый файл будет перезаписан. Настройки приложения и .desktop-файл сохранятся, выбранный файл-источник не будет перемещён.", "en": "Replace the current file “{current}” with the contents of “{source}”? The old file will be overwritten. App settings and the .desktop entry will be preserved; the selected source file will not be moved."},
     "replace": {"ru": "Заменить", "en": "Replace"},
     "replace_starting": {"ru": "Проверка и подготовка нового AppImage…", "en": "Validating and preparing the new AppImage…"},
+    "replacing_appimage": {"ru": "Обновление AppImage", "en": "Updating AppImage"},
     "replace_completed": {"ru": "AppImage успешно обновлён", "en": "AppImage successfully updated"},
     "replace_failed": {"ru": "Не удалось обновить AppImage", "en": "Could not update AppImage"},
     "required_fields": {"ru": "Обязательные поля .desktop", "en": "Required .desktop fields"},
