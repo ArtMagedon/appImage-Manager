@@ -11,5 +11,5 @@
   </description>
   <launchable type="desktop-id">org.mikosmart.AppImageManager.desktop</launchable>
   <provides><id>org.mikosmart.AppImageManager.desktop</id></provides>
-  <releases><release version="0.1.0" date="2026-12-01"/></releases>
+  <releases><release version="0.2.0" date="2026-12-01"/></releases>
 </component>
