@@ -130,8 +130,8 @@ class AppImageScanner:
                 errors.append(f"Не заполнено обязательное поле: {field}")
         if values.get("Type", "") != "Application":
             errors.append("Type должен иметь значение Application")
-        expected_exec = desktop_exec_for_path(appimage.resolve())
-        if values.get("Exec", "").strip() != expected_exec:
+        tokens = exec_tokens(values.get("Exec", ""))
+        if tokens != [str(appimage.resolve())]:
             errors.append("Поле Exec должно содержать только путь к AppImage")
         icon = values.get("Icon", "").strip()
         if icon and not _icon_resolves(icon, settings):
