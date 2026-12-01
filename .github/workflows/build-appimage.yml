@@ -71,10 +71,10 @@ jobs:
           command -v dbus-run-session
           command -v xvfb-run
           set +e
+          appdir="$RUNNER_TEMP/appimage-inspect/squashfs-root"
           timeout --signal=TERM --kill-after=5s 15s \
             dbus-run-session -- xvfb-run -a env \
-            GDK_BACKEND=x11 APPIMAGE_EXTRACT_AND_RUN=1 \
-            "$GITHUB_WORKSPACE/dist/AppImage-Manager-x86_64.AppImage"
+            GDK_BACKEND=x11 "$appdir/AppRun"
           status=$?
           set -e
 
