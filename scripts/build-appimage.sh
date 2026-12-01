@@ -116,6 +116,24 @@ CONTAINER_ID="$(
         "https://github.com/AppImage/AppImageKit/releases/download/continuous/runtime-x86_64" \
         "$BUILD_DIR/prime/runtime-x86_64"
 
+      # appimage-builder 1.1.0 serializes the set of ELF interpreter paths as
+      # a Python set literal. AppRun expects a colon-separated path list.
+      python3 - <<'PY'
+import importlib
+from pathlib import Path
+
+module = importlib.import_module("appimagebuilder.modules.setup.apprun_2.apprun2")
+builder_file = Path(module.__file__)
+source = builder_file.read_text(encoding="utf-8")
+broken = "set(patcher.binary_interpreters_paths.values())"
+fixed = "sorted(set(patcher.binary_interpreters_paths.values()))"
+
+if broken in source:
+    builder_file.write_text(source.replace(broken, fixed), encoding="utf-8")
+elif fixed not in source:
+    raise SystemExit("Не удалось применить исправление APPDIR_LIBC_LINKER_PATH к AppImage Builder.")
+PY
+
       command -v mksquashfs >/dev/null
       cd /build
       appimage-builder --build-dir "$BUILD_DIR" --recipe /src/packaging/appimage/AppImageBuilder.yml --skip-tests
