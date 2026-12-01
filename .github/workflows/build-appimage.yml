@@ -194,7 +194,14 @@ jobs:
             exit 1
           fi
 
+          {
+            printf 'Автоматическая сборка AppImage Manager.\n\n'
+            printf 'Commit: `%s`\n' "$GITHUB_SHA"
+            printf 'Architecture: x86_64\n\n'
+            printf 'Проверки и тесты успешно завершились перед публикацией.\n'
+          } > "$RUNNER_TEMP/release-notes.md"
+
           gh release create "$tag" "$asset" \
             --title "AppImage Manager $short_sha" \
             --target "$GITHUB_SHA" \
-            --notes "Автоматическая сборка AppImage Manager.\n\nCommit: `$GITHUB_SHA`\nArchitecture: x86_64\n\nПроверки и тесты успешно завершились перед публикацией."
+            --notes-file "$RUNNER_TEMP/release-notes.md"
