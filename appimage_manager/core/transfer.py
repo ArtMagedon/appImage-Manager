@@ -29,17 +29,22 @@ class AppImageTransfer:
         self._validate_appimage(source_path)
 
         self.destination.mkdir(parents=True, exist_ok=True)
-        if source_path.parent == self.destination:
+        name = self._normalized_name(source_path.name)
+        if source_path.parent == self.destination and source_path.name == name:
             self._make_executable(source_path)
             return source_path
 
-        name = self._normalized_name(source_path.name)
         target = self.destination / name
         if target.exists():
             if target.is_file() and filecmp.cmp(source_path, target, shallow=False):
                 source_path.unlink()
                 return target
             target = self._unique_target(name)
+
+        if source_path.parent == self.destination:
+            source_path.rename(target)
+            self._make_executable(target)
+            return target
 
         temporary = self._temporary_path(target)
         try:
@@ -82,7 +87,8 @@ class AppImageTransfer:
             if total > MAX_DOWNLOAD_BYTES:
                 raise ValueError("Размер AppImage превышает допустимые 4 ГБ")
 
-            name = self._normalized_name(Path(unquote(urlsplit(response.geturl()).path)).name)
+            server_name = response.headers.get_filename() if hasattr(response.headers, "get_filename") else None
+            name = self._normalized_name(server_name or Path(unquote(urlsplit(response.geturl()).path)).name)
             if name == ".AppImage":
                 name = "Downloaded-AppImage.AppImage"
             target = self._unique_target(name)
@@ -110,7 +116,7 @@ class AppImageTransfer:
     @staticmethod
     def _validate_appimage(path: Path) -> None:
         with path.open("rb") as stream:
-            if stream.read(4) != b"\\x7fELF":
+            if stream.read(4) != b"\x7fELF":
                 raise ValueError(f"Файл не является ELF AppImage: {path.name}")
         if path.stat().st_size < 4096:
             raise ValueError(f"Файл слишком мал для AppImage: {path.name}")
