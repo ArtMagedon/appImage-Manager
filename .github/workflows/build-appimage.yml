@@ -48,7 +48,42 @@ jobs:
           test -f "$appdir/usr/share/applications/org.mikosmart.AppImageManager.desktop"
           test -f "$appdir/usr/share/metainfo/org.mikosmart.AppImageManager.metainfo.xml"
           test -f "$appdir/AppRun.env"
-          grep -Eq '^APPDIR_LIBC_LINKER_PATH=[^{}]+$' "$appdir/AppRun.env"
+          grep -Eq '^APPDIR_LIBC_LINKER_PATH=[^{}]+
+          cat "$appdir/AppRun.env"
+          echo "--- Python launcher ---"
+          ls -l "$appdir/usr/bin/python3" "$appdir/usr/bin/python3.12"
+          readlink -f "$appdir/usr/bin/python3" || true
+          file "$appdir/usr/bin/python3.12"
+          readelf -l "$appdir/usr/bin/python3.12" | grep -A1 'Requesting program interpreter' || true
+
+      - name: Smoke-test GTK application startup
+        shell: bash
+        run: |
+          set +e
+          timeout --signal=TERM --kill-after=5s 15s \
+            dbus-run-session -- xvfb-run -a env \
+            GDK_BACKEND=x11 APPIMAGE_EXTRACT_AND_RUN=1 \
+            "$GITHUB_WORKSPACE/dist/AppImage-Manager-x86_64.AppImage"
+          status=$?
+          set -e
+
+          if [[ "$status" -ne 124 ]]; then
+            echo "AppImage не остался запущенным: код завершения $status" >&2
+            exit 1
+          fi
+
+      - name: Upload AppImage artifact
+        if: always() && steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: AppImage-x86_64
+          path: dist/AppImage-Manager-x86_64.AppImage
+          if-no-files-found: error
+          retention-days: 14
+ "$appdir/AppRun.env"
+          test -x "$appdir/runtime/compat/lib64/ld-linux-x86-64.so.2"
+          readlink -f "$appdir/runtime/compat/lib64/ld-linux-x86-64.so.2"
+          test -x "$appdir/runtime/default/lib64/ld-linux-x86-64.so.2"
 
           echo "--- AppRun.env ---"
           cat "$appdir/AppRun.env"
