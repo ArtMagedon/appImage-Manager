@@ -37,7 +37,7 @@
 
 ```bash
 sudo apt update
-sudo apt install -y python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 squashfs-tools
+sudo apt install -y python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gdkpixbuf-2.0 squashfs-tools
 ```
 
 `python3-gi` рекомендуется устанавливать из репозиториев дистрибутива. Установка PyGObject через `pip` для системного GTK-приложения не рекомендуется.
@@ -59,7 +59,7 @@ PYTHONPATH=. python3 -m appimage_manager
 Установите инструменты для сборки:
 
 ```bash
-sudo apt install -y dpkg-dev python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 squashfs-tools
+sudo apt install -y dpkg-dev python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gdkpixbuf-2.0 squashfs-tools
 ```
 
 Сборка:
