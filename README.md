@@ -22,7 +22,7 @@
       <img src="https://github.com/ArtMagedon/appImage-Manager/actions/workflows/tests.yml/badge.svg?branch=main"
            alt="Tests">
     </a>
-    <a href="https://img.shields.io/github/license/ArtMagedon/appImage-Manager">
+    <a href="LICENSE">
       <img src="https://img.shields.io/github/license/ArtMagedon/appImage-Manager"
            alt="License">
     </a>
