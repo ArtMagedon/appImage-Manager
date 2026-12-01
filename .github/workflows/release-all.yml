@@ -1,0 +1,144 @@
+name: Release All Packages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/release-all.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-all-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  build-appimage:
+    name: Build AppImage
+    uses: ./.github/workflows/build-appimage.yml
+    with:
+      publish_release: false
+    permissions:
+      contents: write
+
+  build-deb:
+    name: Build Debian package
+    uses: ./.github/workflows/build-deb.yml
+    permissions:
+      contents: read
+
+  build-flatpak:
+    name: Build Flatpak
+    uses: ./.github/workflows/build-flatpak.yml
+    permissions:
+      contents: read
+
+  publish-release:
+    name: Publish unified GitHub Release
+    needs:
+      - build-appimage
+      - build-deb
+      - build-flatpak
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Prepare release metadata
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          short_sha="${GITHUB_SHA:0:12}"
+          tag="sha-${GITHUB_SHA}"
+          echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Download AppImage artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: AppImage-Manager-${{ steps.meta.outputs.short_sha }}
+          path: release-assets/appimage
+
+      - name: Download Debian package artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: AppImage-Manager-DEB-${{ steps.meta.outputs.short_sha }}
+          path: release-assets/deb
+
+      - name: Download Flatpak artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: AppImage-Manager-Flatpak-${{ steps.meta.outputs.short_sha }}
+          path: release-assets/flatpak
+
+      - name: Verify all release assets and checksums
+        id: assets
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mapfile -t appimages < <(find release-assets/appimage -maxdepth 1 -type f -name '*.AppImage' -print)
+          mapfile -t debs < <(find release-assets/deb -maxdepth 1 -type f -name '*.deb' -print)
+          mapfile -t flatpaks < <(find release-assets/flatpak -maxdepth 1 -type f -name '*.flatpak' -print)
+
+          [[ "${#appimages[@]}" -eq 1 ]] || { echo "Ожидался один AppImage, найдено: ${#appimages[@]}." >&2; exit 1; }
+          [[ "${#debs[@]}" -eq 1 ]] || { echo "Ожидался один DEB, найдено: ${#debs[@]}." >&2; exit 1; }
+          [[ "${#flatpaks[@]}" -eq 1 ]] || { echo "Ожидался один Flatpak, найдено: ${#flatpaks[@]}." >&2; exit 1; }
+
+          appimage="${appimages[0]}"
+          deb="${debs[0]}"
+          flatpak="${flatpaks[0]}"
+
+          for asset in "$appimage" "$deb" "$flatpak"; do
+            test -s "$asset"
+            test -s "$asset.sha256"
+            (cd "$(dirname "$asset")" && sha256sum --check "$(basename "$asset").sha256")
+          done
+
+          echo "appimage=$appimage" >> "$GITHUB_OUTPUT"
+          echo "deb=$deb" >> "$GITHUB_OUTPUT"
+          echo "flatpak=$flatpak" >> "$GITHUB_OUTPUT"
+
+      - name: Publish Release with all package formats
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${{ steps.meta.outputs.tag }}"
+          short_sha="${{ steps.meta.outputs.short_sha }}"
+          appimage="${{ steps.assets.outputs.appimage }}"
+          deb="${{ steps.assets.outputs.deb }}"
+          flatpak="${{ steps.assets.outputs.flatpak }}"
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag уже существует. Новая публикация с тем же SHA запрещена." >&2
+            exit 1
+          fi
+
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "Git tag $tag уже существует без Release. Автоматически перезаписывать его нельзя." >&2
+            exit 1
+          fi
+
+          {
+            printf 'AppImage Manager — сборки для одного коммита.\n\n'
+            printf 'Commit: `%s`\n' "$GITHUB_SHA"
+            printf 'Release tag: `%s`\n\n' "$tag"
+            printf 'Вложения:\n'
+            printf -- '- AppImage для Linux x86_64\n'
+            printf -- '- Debian package (.deb), architecture: all\n'
+            printf -- '- Flatpak bundle (.flatpak), architecture: x86_64\n\n'
+            printf 'Для каждого файла приложен SHA-256 checksum. Все три формата собраны из одного коммита после успешного прохождения тестов и smoke tests.\n'
+          } > "$RUNNER_TEMP/release-notes.md"
+
+          gh release create "$tag" \
+            "$appimage" "$appimage.sha256" \
+            "$deb" "$deb.sha256" \
+            "$flatpak" "$flatpak.sha256" \
+            --title "AppImage Manager $short_sha" \
+            --target "$GITHUB_SHA" \
+            --notes-file "$RUNNER_TEMP/release-notes.md"
