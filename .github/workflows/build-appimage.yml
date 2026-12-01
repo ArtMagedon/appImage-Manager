@@ -68,12 +68,10 @@ jobs:
         run: |
           set -euo pipefail
           appdir="$RUNNER_TEMP/appimage-inspect/squashfs-root"
-          launcher="$RUNNER_TEMP/direct-appimage-launcher.sh"
-          cat > "$launcher" <<'SCRIPT'
-          #!/usr/bin/env bash
-          set -euo pipefail
-          appdir="$1"
+          commands="$RUNNER_TEMP/python-gdb-commands"
           export ORIGIN="$appdir"
+          : "${XDG_DATA_DIRS:=}" "${XDG_CONFIG_DIRS:=}"
+          : > "$commands"
           set +u
           while IFS= read -r line; do
             [[ -z "$line" || "$line" == \#* ]] && continue
@@ -84,7 +82,8 @@ jobs:
                 continue
                 ;;
             esac
-            eval "export $key=\"$value\""
+            eval "$key=\"$value\""
+            printf 'set environment %s %s\n' "$key" "${!key}" >> "$commands"
           done < "$appdir/AppRun.env"
           set -u
 
@@ -97,17 +96,17 @@ jobs:
             runtime_dir="$appdir/runtime/compat"
             app_ld_library_path="$APPDIR_LIBRARY_PATH:$APPDIR_LIBC_LIBRARY_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           fi
-
-          unset LD_PRELOAD
-          cd "$runtime_dir"
-          export LD_LIBRARY_PATH="$app_ld_library_path"
-          exec "$appdir/usr/bin/python3.12" -m appimage_manager
-          SCRIPT
-          chmod 0755 "$launcher"
+          printf 'set environment LD_LIBRARY_PATH %s\n' "$app_ld_library_path" >> "$commands"
+          printf 'cd %s\n' "$runtime_dir" >> "$commands"
 
           set +e
           timeout --signal=TERM --kill-after=5s 15s \
-            dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 "$launcher" "$appdir"
+            dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 \
+            /usr/bin/gdb --quiet --batch -x "$commands" \
+              -ex run -ex "info sharedlibrary" -ex "info proc mappings" \
+              -ex "info symbol \\$pc" -ex "x/12i \\$pc" \
+              -ex "thread apply all bt full" \
+              --args "$appdir/usr/bin/python3.12" -m appimage_manager
           status=$?
           set -e
           if [[ "$status" -ne 124 ]]; then
