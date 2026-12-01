@@ -22,6 +22,10 @@
       <img src="https://github.com/ArtMagedon/appImage-Manager/actions/workflows/tests.yml/badge.svg?branch=main"
            alt="Tests">
     </a>
+    <a href="https://github.com/ArtMagedon/appImage-Manager/actions/workflows/release-all.yml">
+      <img src="https://github.com/ArtMagedon/appImage-Manager/actions/workflows/release-all.yml/badge.svg?branch=main"
+           alt="Release all packages">
+    </a>
     <a href="https://github.com/ArtMagedon/appImage-Manager/actions/workflows/build-deb.yml">
       <img src="https://github.com/ArtMagedon/appImage-Manager/actions/workflows/build-deb.yml/badge.svg?branch=main"
            alt="Build DEB">
@@ -45,7 +49,9 @@
   <p>
     <a href="https://github.com/ArtMagedon/appImage-Manager/releases">Релизы</a>
     ·
-    <a href="https://github.com/ArtMagedon/appImage-Manager/actions/workflows/build-appimage.yml">Собрать AppImage</a>
+    <a href="https://github.com/ArtMagedon/appImage-Manager/actions/workflows/release-all.yml">Полный релиз</a>
+    ·
+    <a href="https://github.com/ArtMagedon/appImage-Manager/actions/workflows/build-appimage.yml">Собрать AppImage отдельно</a>
     ·
     <a href="https://github.com/ArtMagedon/appImage-Manager/actions/workflows/build-deb.yml">Собрать .deb</a>
     ·
@@ -209,54 +215,40 @@ Flatpak-манифест использует GNOME Runtime 51 и предост
 
 ## Автоматическая сборка и релизы
 
-В GitHub Actions настроены отдельные сценарии для тестов и публикации AppImage.
+В GitHub Actions настроены отдельные сборки каждого формата и единый workflow для выпуска полного релиза.
 
 **Проверки кода** запускаются автоматически при push в `main` и при создании pull request. Они компилируют Python-файлы и выполняют модульные тесты.
 
-**Публикация AppImage** запускается вручную:
+### Отдельные сборки
 
-1. Откройте [Actions → Build and Release AppImage](https://github.com/ArtMagedon/appImage-Manager/actions/workflows/build-appimage.yml).
-2. Нажмите **Run workflow** и выберите ветку `main`.
-3. Дождитесь прохождения тестов, сборки и проверок AppImage.
-4. После успешного завершения GitHub автоматически создаст Release и прикрепит собранный файл.
+Каждый формат можно собрать независимо через **Actions → Run workflow**:
 
-Для релиза используется SHA коммита: полный SHA задаёт версию приложения и тег вида `sha-<commit-sha>`, короткий SHA входит в имя файла:
+- [Build and Release AppImage](https://github.com/ArtMagedon/appImage-Manager/actions/workflows/build-appimage.yml) — AppImage для Linux x86_64.
+- [Build Debian Package](https://github.com/ArtMagedon/appImage-Manager/actions/workflows/build-deb.yml) — Debian-пакет `.deb`.
+- [Build Flatpak](https://github.com/ArtMagedon/appImage-Manager/actions/workflows/build-flatpak.yml) — переносимый Flatpak bundle.
+
+Отдельные сборки выполняются на GitHub Runner, проверяют пакет и запуск приложения, а затем сохраняют результат в **Artifacts** соответствующего запуска. Для `.deb` и Flatpak артефакты хранятся 30 дней.
+
+### Полный релиз
+
+Для публикации всех форматов одновременно используй workflow [Release All Packages](https://github.com/ArtMagedon/appImage-Manager/actions/workflows/release-all.yml):
+
+1. Открой **Actions → Release All Packages**.
+2. Нажми **Run workflow** и выбери ветку `main`.
+3. Дождись завершения трёх сборок и проверок.
+4. После их успешного завершения GitHub автоматически создаст один Release с AppImage, `.deb` и Flatpak.
+
+Все три файла собираются из одного коммита. Перед публикацией workflow проверяет наличие каждого файла и валидирует его SHA-256. В Release прикрепляются и сами пакеты, и соответствующие файлы контрольных сумм.
+
+Используется полный SHA коммита в Git-теге вида `sha-<commit-sha>`; короткий SHA входит в имена файлов:
 
 ```text
 AppImage-Manager-<short-sha>-x86_64.AppImage
-```
-
-Сборка проверяет содержимое AppImage и пробует запустить GTK-приложение в виртуальной графической сессии. Публикация не выполняется, если тесты или проверки сборки завершились ошибкой. Повторный Release для того же коммита не создаётся.
-
-Все опубликованные версии доступны на странице [GitHub Releases](https://github.com/ArtMagedon/appImage-Manager/releases).
-
-
-## Автоматическая сборка Debian и Flatpak
-
-Для `.deb` и Flatpak предусмотрены независимые GitHub Actions workflows. Каждый из них можно запустить вручную через **Actions → Run workflow**; также они автоматически запускаются при изменении соответствующих исходников и файлов упаковки в `main`.
-
-### Debian-пакет
-
-Workflow: [Build Debian Package](https://github.com/ArtMagedon/appImage-Manager/actions/workflows/build-deb.yml).
-
-Сценарий компилирует Python-файлы, запускает модульные тесты, собирает `.deb`, проверяет метаданные и содержимое, устанавливает пакет на чистый Ubuntu Runner и проверяет запуск GTK-приложения в виртуальном дисплее. CI-версия включает короткий SHA коммита:
-
-```text
-appimage-manager_<version>+git.<short-sha>_all.deb
-```
-
-### Flatpak
-
-Workflow: [Build Flatpak](https://github.com/ArtMagedon/appImage-Manager/actions/workflows/build-flatpak.yml).
-
-Сценарий запускает тесты, подключает Flathub, загружает GNOME Runtime и SDK из манифеста, собирает и устанавливает приложение в тестовую среду, проверяет запуск, а затем формирует переносимый `.flatpak` bundle:
-
-```text
+appimage-manager_0.2.0+git.<short-sha>_all.deb
 AppImageManager-<short-sha>-x86_64.flatpak
 ```
 
-Оба workflow загружают готовый пакет и файл SHA-256 в раздел **Artifacts** соответствующего запуска GitHub Actions. Артефакты хранятся 30 дней. Сборки `.deb` и Flatpak не создают и не изменяют GitHub Release.
-
+[Все опубликованные версии](https://github.com/ArtMagedon/appImage-Manager/releases).
 ## Тестирование
 
 Для запуска модульных тестов установите системные GTK image bindings и выполните:
