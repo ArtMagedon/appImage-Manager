@@ -57,6 +57,20 @@ class TransferTests(unittest.TestCase):
                 AppImageTransfer(root / "Applications").import_file(source)
             self.assertTrue(source.exists())
 
+    def test_rejects_symbolic_link_without_moving_the_target(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            destination = root / "Applications"
+            target = root / "real.AppImage"
+            target.write_bytes(appimage_bytes())
+            link = root / "linked.AppImage"
+            link.symlink_to(target)
+            with self.assertRaisesRegex(ValueError, "Символические ссылки"):
+                AppImageTransfer(destination).import_file(link)
+            self.assertTrue(target.exists())
+            self.assertTrue(link.is_symlink())
+            self.assertFalse(destination.exists())
+
     def test_downloads_to_managed_directory_and_marks_file_executable(self):
         payload = appimage_bytes()
         class Handler(BaseHTTPRequestHandler):
