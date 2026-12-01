@@ -107,7 +107,7 @@ jobs:
           test -f "$extract_dir/usr/share/icons/hicolor/scalable/apps/org.mikosmart.AppImageManager.svg"
           test -f "$extract_dir/usr/share/metainfo/org.mikosmart.AppImageManager.metainfo.xml"
 
-          sha256sum "$package" > "$package.sha256"
+          (cd "$(dirname "$package")" && sha256sum "$(basename "$package")" > "$(basename "$package").sha256")
           echo "package_path=$package" >> "$GITHUB_OUTPUT"
 
       - name: Install the built package
