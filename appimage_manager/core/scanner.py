@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .appimage import AppImageInspector, AppImageMetadata
 from .config import Settings
-from .desktop_entry import parse_desktop_text
+from .desktop_entry import desktop_exec_for_path, parse_desktop_text
 
 
 @dataclass
@@ -134,16 +134,9 @@ class AppImageScanner:
                 errors.append(f"Не заполнено обязательное поле: {field}")
         if values.get("Type", "") != "Application":
             errors.append("Type должен иметь значение Application")
-        try:
-            tokens = shlex.split(values.get("Exec", ""))
-        except ValueError:
-            tokens = []
-        path_matches = any(
-            token.startswith("/") and _same_path(token, appimage)
-            for token in tokens
-        )
-        if not path_matches:
-            errors.append("Exec не указывает на этот AppImage")
+        expected_exec = desktop_exec_for_path(appimage.resolve())
+        if values.get("Exec", "").strip() != expected_exec:
+            errors.append("Поле Exec должно содержать только путь к AppImage")
         icon = values.get("Icon", "").strip()
         if icon and not _icon_resolves(icon, settings):
             errors.append(f"Иконка не найдена: {icon}")
