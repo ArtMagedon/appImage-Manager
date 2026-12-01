@@ -23,7 +23,10 @@ class AppImageTransfer:
         self.destination = Path(destination).expanduser().resolve()
 
     def import_file(self, source: str | Path, progress: ProgressCallback | None = None) -> Path:
-        source_path = Path(source).expanduser().resolve(strict=True)
+        selected_path = Path(source).expanduser()
+        if selected_path.is_symlink():
+            raise ValueError("Символические ссылки на AppImage нельзя перемещать")
+        source_path = selected_path.resolve(strict=True)
         if not source_path.is_file():
             raise ValueError("Выбранный путь не является файлом")
         self._validate_appimage(source_path)
