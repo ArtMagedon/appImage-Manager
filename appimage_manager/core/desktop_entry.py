@@ -129,7 +129,7 @@ def exec_tokens(exec_value: str) -> list[str]:
     try:
         # A literal percent is encoded as %% in the Desktop Entry Exec grammar.
         return [
-            token.replace("\\\\$", "$").replace("\\\\`", "`").replace("%%", "%")
+            token.replace(chr(92) + "$", "$").replace(chr(92) + chr(96), chr(96)).replace("%%", "%")
             for token in shlex.split(exec_value, posix=True)
         ]
     except ValueError:
