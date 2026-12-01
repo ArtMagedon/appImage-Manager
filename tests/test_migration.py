@@ -30,9 +30,9 @@ class StorageMigrationTests(unittest.TestCase):
             icon.write_bytes(b"icon payload")
             desktop = old_desktops / "deckcraft.desktop"
             desktop.write_text(
-                "[Desktop Entry]\\nType=Application\\nName=DeckCraft\\n"
-                + "Exec=deckcraft %F\\nX-AppImage-Path=" + str(appimage) + "\\n"
-                + "Icon=" + str(icon) + "\\n",
+                "[Desktop Entry]\nType=Application\nName=DeckCraft\n"
+                + "Exec=deckcraft %F\nX-AppImage-Path=" + str(appimage) + "\n"
+                + "Icon=" + str(icon) + "\n",
                 encoding="utf-8",
             )
             backup = old_desktops / ".appimage-manager-backups" / "deckcraft.desktop.bak"
@@ -91,8 +91,8 @@ class StorageMigrationTests(unittest.TestCase):
             appimage.write_bytes(b"payload")
             desktop = old_desktops / "demo.desktop"
             desktop.write_text(
-                "[Desktop Entry]\\nType=Application\\nName=Demo\\n"
-                + "Exec=demo %F\\nX-AppImage-Path=" + str(appimage) + "\\n",
+                "[Desktop Entry]\nType=Application\nName=Demo\n"
+                + "Exec=demo %F\nX-AppImage-Path=" + str(appimage) + "\n",
                 encoding="utf-8",
             )
             old = Settings(
