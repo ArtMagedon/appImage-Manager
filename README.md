@@ -1,161 +1,161 @@
 # AppImage Manager
 
-GTK4 + libadwaita application for GNOME. The project is written in Python and manages AppImage files and their user-level `.desktop` launchers.
+Приложение для GNOME на GTK4 и libadwaita. Проект написан на Python и предназначен для управления файлами AppImage и пользовательскими файлами запуска `.desktop`.
 
-## What is implemented
+## Реализованные возможности
 
-- Scans only the selected directory (not subdirectories) for `.AppImage` / `.appimage` files.
-- Watches the AppImage and desktop-entry directories and refreshes the list after changes.
-- Groups entries into **Configured**, **Not connected**, and **Needs attention**.
-- Displays the app icon (or a generic executable icon), the name, version and desktop category on rounded cards. Cards expand to show paths and additional details.
-- Inspects AppImage SquashFS contents using `unsquashfs` without launching the bundled application. It looks for an internal `.desktop` file, AppStream metadata and icon assets.
-- Reads the version only from metadata inside the AppImage (for example `X-AppImage-Version` or AppStream release metadata). It never derives a version from the filename. If the image has no version metadata, the UI shows “Unknown” / “Не определена”. Version is read-only.
-- Creates or repairs a `.desktop` file. The editor has a form, icon selection/import, and a raw text editor at the bottom. Raw edits and form edits are synchronized; unknown keys, comments and other desktop groups are preserved where possible.
-- Copies selected icons into the configured icon directory and refers to the managed copy from the `.desktop` file.
-- Backs up an existing desktop file before overwriting it.
-- Supports Russian, English and system language, plus system/light/dark appearance modes.
-- Settings include folder paths, required desktop fields, automatic refresh, backup policy, executable-bit checking, extra technical info, duplicate desktop-entry policy, and a **Reset paths to defaults** action.
+- Сканирование выбранной папки (без вложенных каталогов) на наличие файлов `.AppImage` / `.appimage`.
+- Отслеживание изменений в папках AppImage и desktop-файлов с автоматическим обновлением списка.
+- Группировка приложений по категориям **Настроенные**, **Не подключённые** и **Требуют внимания**.
+- Отображение иконки приложения (или стандартной иконки исполняемого файла), названия, версии и категории на карточках с закруглёнными углами. Карточки раскрываются и показывают пути и дополнительные сведения.
+- Анализ содержимого SquashFS AppImage с помощью `unsquashfs` без запуска упакованного приложения. Поиск внутреннего файла `.desktop`, метаданных AppStream и иконок.
+- Версия считывается только из метаданных внутри AppImage (например, `X-AppImage-Version` или метаданных релиза AppStream). Версия не определяется по имени файла. Если метаданные о версии отсутствуют, интерфейс показывает «Неизвестно» / «Не определена». Версия доступна только для чтения.
+- Создание или исправление файла `.desktop`. Редактор включает форму, выбор/импорт иконки и редактор исходного текста внизу. Изменения в исходном тексте и форме синхронизируются; неизвестные ключи, комментарии и другие группы desktop-файла по возможности сохраняются.
+- Копирование выбранных иконок в заданную папку и использование управляемой копии в файле `.desktop`.
+- Создание резервной копии существующего desktop-файла перед перезаписью.
+- Поддержка русского, английского и системного языка, а также системной, светлой и тёмной тем.
+- Настройки включают пути к папкам, обязательные поля desktop-файла, автоматическое обновление, правила резервного копирования, проверку исполняемого бита, дополнительные технические сведения, политику дубликатов desktop-файлов и действие **Сбросить пути к значениям по умолчанию**.
 
-## Important behavior and limitations
+## Важное поведение и ограничения
 
-1. The default folders are:
-   - AppImages: `~/Applications`
-   - desktop entries: `~/.local/share/applications`
-   - icons: `~/.local/share/icons/hicolor`
-2. Scanning is intentionally non-recursive, as requested. The desktop folder is also checked directly, without recursively entering subfolders.
-3. AppImage formats and their internal metadata vary. Extraction is best-effort: if an image contains no AppStream metadata, embedded desktop file or recognizable icon, the corresponding fields must be entered manually. Some AppImage variants that do not contain a SquashFS filesystem cannot be inspected by the current `unsquashfs`-based reader.
-4. An AppImage is not executed during inspection. The manager reads the SquashFS listing and extracts selected metadata/icon files only.
-5. A `.desktop` entry is considered associated with an image through `X-AppImage-Path` or an absolute path in `Exec`. `Exec` must point to the selected AppImage.
-6. The version is not editable. It is re-read from the AppImage and written as `X-AppImage-Version` in the generated desktop file.
-7. The manager does not remove stale desktop entries automatically. It also does not delete AppImages or existing desktop files as part of normal scanning.
-8. Desktop entries are written to the current user's data directory, not system-wide `/usr/share/applications`.
+1. Папки по умолчанию:
+   - AppImage: `~/Applications`
+   - desktop-файлы: `~/.local/share/applications`
+   - иконки: `~/.local/share/icons/hicolor`
+2. Сканирование намеренно не рекурсивное. Папка desktop-файлов также проверяется напрямую, без обхода вложенных каталогов.
+3. Форматы AppImage и внутренние метаданные различаются. Извлечение информации выполняется по возможности: если в образе нет метаданных AppStream, встроенного desktop-файла или распознаваемой иконки, соответствующие поля придётся заполнить вручную. Некоторые разновидности AppImage, не содержащие файловую систему SquashFS, текущим анализатором на базе `unsquashfs` не поддерживаются.
+4. Во время анализа AppImage не запускается. Программа читает список файлов SquashFS и извлекает только выбранные файлы метаданных и иконок.
+5. Связь desktop-файла с AppImage определяется по `X-AppImage-Path` или абсолютному пути в `Exec`. Команда `Exec` должна указывать на выбранный AppImage.
+6. Версия не редактируется. Она повторно считывается из AppImage и записывается в создаваемый desktop-файл как `X-AppImage-Version`.
+7. Менеджер автоматически не удаляет устаревшие desktop-файлы. При обычном сканировании он также не удаляет AppImage или существующие desktop-файлы.
+8. Desktop-файлы создаются в каталоге данных текущего пользователя, а не системно в `/usr/share/applications`.
 
-## Runtime requirements
+## Требования для запуска
 
-On Ubuntu 24.04+ / Debian 13+:
+Для Ubuntu 24.04+ / Debian 13+:
 
 ```bash
 sudo apt update
 sudo apt install -y python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 squashfs-tools
 ```
 
-`python3-gi` must come from the distribution package manager. Installing PyGObject from `pip` is not recommended for a system GTK application.
+`python3-gi` рекомендуется устанавливать из репозиториев дистрибутива. Установка PyGObject через `pip` для системного GTK-приложения не рекомендуется.
 
-To run from the source directory:
+Запуск из каталога исходников:
 
 ```bash
 ./scripts/run-dev.sh
 ```
 
-Or:
+Или:
 
 ```bash
 PYTHONPATH=. python3 -m appimage_manager
 ```
 
-## Build a `.deb`
+## Сборка пакета `.deb`
 
-Install the packaging tool:
+Установите инструменты для сборки:
 
 ```bash
 sudo apt install -y dpkg-dev python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 squashfs-tools
 ```
 
-Build:
+Сборка:
 
 ```bash
 ./scripts/build-deb.sh
 ```
 
-The package is written to `dist/appimage-manager_0.1.0_all.deb`.
+Пакет будет создан в `dist/appimage-manager_0.1.0_all.deb`.
 
-Install it:
+Установка:
 
 ```bash
 sudo apt install ./dist/appimage-manager_0.1.0_all.deb
 ```
 
-## Build an AppImage
+## Сборка AppImage
 
-The included recipe uses `appimage-builder` to assemble Python, PyGObject, GTK4, libadwaita and `squashfs-tools` into an AppDir. The recipe currently targets x86_64 and uses Ubuntu 24.04 (Noble) packages as the build base. For best compatibility, build and test in a clean Ubuntu 24.04 environment.
+Включённый сценарий сборки использует `appimage-builder` для упаковки Python, PyGObject, GTK4, libadwaita и `squashfs-tools` в AppDir. Сценарий рассчитан на x86_64 и использует пакеты Ubuntu 24.04 (Noble) в качестве базовой среды сборки. Для лучшей совместимости рекомендуется собирать и тестировать приложение в чистой среде Ubuntu 24.04.
 
-Install build prerequisites:
+Установите необходимые зависимости:
 
 ```bash
 sudo apt update
-sudo apt install -y python3-pip python3-setuptools patchelf desktop-file-utils \
+sudo apt install -y python3-pip python3-setuptools patchelf desktop-file-utils \\
   libgdk-pixbuf-2.0-dev fakeroot strace fuse squashfs-tools
 ```
 
-Install the current x86_64 appimage-builder release (the upstream install guide lists the downloadable AppImage):
+Установите актуальную версию appimage-builder для x86_64 (в официальной инструкции приведена ссылка на AppImage):
 
 ```bash
 sudo wget -O /usr/local/bin/appimage-builder https://github.com/AppImageCrafters/appimage-builder/releases/download/v1.1.0/appimage-builder-1.1.0-x86_64.AppImage
 sudo chmod +x /usr/local/bin/appimage-builder
 ```
 
-Then build:
+Затем выполните сборку:
 
 ```bash
 ./scripts/build-appimage.sh
 ```
 
-The generated file is moved to `dist/AppImage-Manager-x86_64.AppImage`.
+Готовый файл будет перемещён в `dist/AppImage-Manager-x86_64.AppImage`.
 
-AppImage bundles containing GTK and introspection data are larger than the `.deb` and Flatpak packages. Verify the resulting image on a clean desktop environment before distributing it.
+AppImage, включающие GTK и данные introspection, обычно получаются крупнее пакетов `.deb` и Flatpak. Перед распространением проверьте готовый образ в чистой настольной среде.
 
-## Build a Flatpak
+## Сборка Flatpak
 
-The Flatpak manifest uses the GNOME 51 runtime and SDK. It grants access to the user's home directory because the manager needs to read AppImages and write user desktop entries/icons there. It uses `flatpak-spawn --host unsquashfs` for metadata extraction, so `squashfs-tools` must also be installed on the host:
+Манифест Flatpak использует GNOME 51 runtime и SDK. Приложению предоставляется доступ к домашней папке пользователя, поскольку менеджеру нужно читать AppImage и записывать пользовательские desktop-файлы и иконки. Для извлечения метаданных используется `flatpak-spawn --host unsquashfs`, поэтому на хост-системе также должны быть установлены `squashfs-tools`:
 
 ```bash
 sudo apt install -y squashfs-tools flatpak flatpak-builder
 flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 ```
 
-Build a local bundle:
+Сборка локального пакета:
 
 ```bash
 ./scripts/build-flatpak.sh
 ```
 
-The output is `dist/AppImageManager.flatpak`. Install it with:
+Результат: `dist/AppImageManager.flatpak`. Установка:
 
 ```bash
 flatpak install --user ./dist/AppImageManager.flatpak
 ```
 
-The Flatpak manifest grants access to `home`. If AppImages are stored outside the home directory (for example on `/media`), grant that specific mount through Flatseal or a `flatpak override` rather than granting unrestricted host filesystem access.
+Манифест Flatpak предоставляет доступ к `home`. Если AppImage хранятся за пределами домашней папки (например, в `/media`), предоставьте доступ к конкретному каталогу через Flatseal или `flatpak override`, вместо выдачи неограниченного доступа к файловой системе хоста.
 
-## Tests
+## Тесты
 
-The core tests do not require a graphical session or GTK:
+Основные тесты не требуют графической сессии или GTK:
 
 ```bash
 PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
-The GTK window itself should be checked on a GNOME desktop with GTK4 and libadwaita installed.
+Само GTK-окно следует проверить в GNOME-среде с установленными GTK4 и libadwaita.
 
-## Project layout
+## Структура проекта
 
 ```text
 appimage_manager/
-  core/                 Settings, AppImage inspection, desktop parser, scanner, manager
-  ui/                   GTK4/libadwaita interface
-  i18n.py               Russian/English strings
-  __main__.py            Application entry point
-data/                    Desktop entry, SVG icon, AppStream metadata, launchers
-packaging/deb/           Debian package control metadata
-packaging/appimage/      appimage-builder recipe
-packaging/flatpak/       Flatpak manifest
-scripts/                 Local run and package build scripts
-tests/                   Core unit tests
+  core/                 Настройки, анализ AppImage, парсер desktop-файлов, сканер, менеджер
+  ui/                   Интерфейс GTK4/libadwaita
+  i18n.py               Строки интерфейса на русском и английском
+  __main__.py            Точка входа приложения
+data/                    Desktop-файл, SVG-иконка, метаданные AppStream, сценарии запуска
+packaging/deb/           Метаданные Debian-пакета
+packaging/appimage/      Рецепт appimage-builder
+packaging/flatpak/       Манифест Flatpak
+scripts/                 Сценарии запуска и сборки пакетов
+tests/                   Модульные тесты ядра
 ```
 
-## References
+## Ссылки
 
-- GTK with Python / PyGObject: https://www.gtk.org/docs/language-bindings/python
-- GNOME Python API: https://api.pygobject.gnome.org/
-- Flatpak runtimes: https://docs.flatpak.org/en/latest/available-runtimes.html
-- AppImage Builder recipe reference: https://appimage-builder.readthedocs.io/en/latest/reference/recipe.html
+- GTK и Python / PyGObject: https://www.gtk.org/docs/language-bindings/python
+- API GNOME для Python: https://api.pygobject.gnome.org/
+- Среды выполнения Flatpak: https://docs.flatpak.org/en/latest/available-runtimes.html
+- Справочник по рецептам AppImage Builder: https://appimage-builder.readthedocs.io/en/latest/reference/recipe.html
