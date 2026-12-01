@@ -134,21 +134,6 @@ flatpak install --user ./dist/AppImageManager.flatpak
 
 Манифест Flatpak предоставляет доступ к `home`. Если AppImage хранятся за пределами домашней папки (например, в `/media`), предоставьте доступ к конкретному каталогу через Flatseal или `flatpak override`, вместо выдачи неограниченного доступа к файловой системе хоста.
 
-## Автоматическая выгрузка в GitLab
-
-В репозитории есть GitHub Actions workflow `.github/workflows/mirror-to-gitlab.yml`. После каждого push в GitHub он синхронизирует ветки и теги с GitLab; запуск также доступен вручную во вкладке Actions.
-
-Для настройки:
-
-1. Создайте на GitLab пустой проект без README, LICENSE и стартового коммита.
-2. Создайте в GitLab Personal Access Token со scope `write_repository`. У пользователя токена должны быть права на push в проект.
-3. В GitHub откройте **Settings → Secrets and variables → Actions → New repository secret** и добавьте:
-   - `GITLAB_REPOSITORY_URL` — HTTPS clone URL проекта GitLab, например `https://git.mikosmart.opik.net/<namespace>/appimage-manager.git`.
-   - `GITLAB_TOKEN` — созданный GitLab Personal Access Token.
-4. После следующего push в GitHub проверьте запуск **Mirror to GitLab** во вкладке **Actions**. Для ручной синхронизации используйте **Run workflow**.
-
-GitHub является основным репозиторием, GitLab — зеркалом. Не добавляйте отдельные коммиты в GitLab: синхронизация отправляет ветки и теги из GitHub и удаляет из зеркала удалённые в источнике ветки и теги. Не публикуйте токен в файлах, URL или логах.
-
 ## Тесты
 
 Основные тесты не требуют графической сессии или GTK:
