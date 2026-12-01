@@ -14,6 +14,7 @@ class Settings:
     icons_dir: str = ""
     language: str = "system"  # system, ru, en
     theme: str = "system"  # system, light, dark
+    accent_color: str = "system"  # system or a Yaru accent key
     auto_refresh: bool = True
     backup_desktop: bool = True
     show_hidden_info: bool = False
@@ -55,6 +56,11 @@ class Settings:
             result.language = "system"
         if result.theme not in {"system", "light", "dark"}:
             result.theme = "system"
+        if result.accent_color not in {
+            "system", "default", "bark", "sage", "olive", "viridian",
+            "prussiangreen", "blue", "purple", "magenta", "red", "yellow", "wartybrown",
+        }:
+            result.accent_color = "system"
         if result.multiple_desktop_policy not in {"manual", "newest"}:
             result.multiple_desktop_policy = "manual"
         return result
