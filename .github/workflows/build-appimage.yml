@@ -1,20 +1,41 @@
-name: Build AppImage
+name: Build and Release AppImage
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  validate-ref:
+    name: Validate release branch
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
     steps:
-      - name: Check out source
+      - name: Require main branch
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "Ручная публикация AppImage разрешена только из ветки main." >&2
+            echo "Выберите main в поле Branch при запуске workflow." >&2
+            exit 1
+          fi
+
+  tests:
+    name: Run tests for selected commit
+    needs: validate-ref
+    uses: ./.github/workflows/tests.yml
+    permissions:
+      contents: read
+
+  build-and-release:
+    name: Build, verify and publish AppImage
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - name: Check out selected commit
         uses: actions/checkout@v4
 
       - name: Install headless GTK test tools
@@ -24,6 +45,8 @@ jobs:
 
       - name: Build AppImage
         id: build
+        env:
+          APPIMAGE_VERSION: ${{ github.sha }}
         run: ./scripts/build-appimage.sh
 
       - name: Inspect AppImage contents
@@ -75,7 +98,7 @@ jobs:
           : > "$commands"
           set +u
           while IFS= read -r line; do
-            [[ -z "$line" || "$line" == \#* ]] && continue
+            [[ -z "$line" || "$line" == #* ]] && continue
             key="${line%%=*}"
             value="${line#*=}"
             case "$key" in
@@ -116,6 +139,7 @@ jobs:
             echo "Python/GTK не остался запущенным: код $status." >&2
             exit 1
           fi
+
       - name: Smoke-test GTK application startup
         shell: bash
         run: |
@@ -130,11 +154,47 @@ jobs:
             echo "AppRun не оставил GTK-приложение запущенным: код $status." >&2
             exit 1
           fi
-      - name: Upload AppImage artifact
-        if: always() && steps.build.outcome == 'success'
+
+      - name: Prepare commit-versioned asset
+        id: asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          short_sha="${GITHUB_SHA:0:12}"
+          asset="AppImage-Manager-${short_sha}-x86_64.AppImage"
+          cp dist/AppImage-Manager-x86_64.AppImage "dist/$asset"
+          echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
+          echo "asset_path=dist/$asset" >> "$GITHUB_OUTPUT"
+
+      - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AppImage-x86_64
-          path: dist/AppImage-Manager-x86_64.AppImage
+          name: AppImage-Manager-${{ steps.asset.outputs.short_sha }}
+          path: ${{ steps.asset.outputs.asset_path }}
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="sha-${GITHUB_SHA}"
+          short_sha="${GITHUB_SHA:0:12}"
+          asset="${{ steps.asset.outputs.asset_path }}"
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag уже существует. Повторная публикация запрещена." >&2
+            exit 1
+          fi
+
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "Git tag $tag уже существует без Release. Автоматически перезаписывать его нельзя." >&2
+            exit 1
+          fi
+
+          gh release create "$tag" "$asset" \
+            --title "AppImage Manager $short_sha" \
+            --target "$GITHUB_SHA" \
+            --notes "Автоматическая сборка AppImage Manager.\n\nCommit: `$GITHUB_SHA`\nArchitecture: x86_64\n\nПроверки и тесты успешно завершились перед публикацией."
