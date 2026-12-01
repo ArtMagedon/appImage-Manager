@@ -142,6 +142,7 @@ class MainWindow(Adw.ApplicationWindow):
             manager.set_color_scheme(Adw.ColorScheme.FORCE_DARK)
         else:
             manager.set_color_scheme(Adw.ColorScheme.DEFAULT)
+        self._apply_accent_color()
 
     def _build_shell(self) -> None:
         self.toast_overlay = Adw.ToastOverlay()
