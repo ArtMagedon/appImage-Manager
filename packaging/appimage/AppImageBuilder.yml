@@ -28,6 +28,7 @@ AppDir:
       - gir1.2-adw-1
       - gir1.2-gdkpixbuf-2.0
       - libgdk-pixbuf-2.0-0
+      - libjpeg-turbo8
       - libgtk-4-1
       - libadwaita-1-0
       - adwaita-icon-theme
