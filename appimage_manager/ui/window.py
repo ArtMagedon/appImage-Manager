@@ -676,7 +676,9 @@ class MainWindow(Adw.ApplicationWindow):
             self.groups_box.append(title_label)
             flow = Gtk.FlowBox()
             flow.set_selection_mode(Gtk.SelectionMode.NONE)
-            flow.set_homogeneous(True)
+            # Cards must keep their own natural height; homogeneous FlowBox rows
+            # otherwise resize every card when one card reveals its details.
+            flow.set_homogeneous(False)
             flow.set_min_children_per_line(1)
             flow.set_max_children_per_line(3)
             flow.set_row_spacing(12)
@@ -707,6 +709,7 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _make_app_card(self, record: AppRecord) -> Gtk.Widget:
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
+        card.set_valign(Gtk.Align.START)
         card.add_css_class("app-card")
         top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=11)
         top.set_valign(Gtk.Align.CENTER)
