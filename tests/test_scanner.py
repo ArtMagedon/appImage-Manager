@@ -101,9 +101,9 @@ class ScannerTests(unittest.TestCase):
             managed.mkdir()
             elsewhere.mkdir(parents=True)
             stored = managed / "stored.AppImage"
-            stored.write_bytes(b"\\x7fELF" + bytes(8192))
+            stored.write_bytes(b"\x7fELF" + bytes(8192))
             found = elsewhere / "found.AppImage"
-            found.write_bytes(b"\\x7fELF" + bytes(8192))
+            found.write_bytes(b"\x7fELF" + bytes(8192))
             invalid = elsewhere / "not-really.AppImage"
             invalid.write_bytes(b"not an executable")
 
