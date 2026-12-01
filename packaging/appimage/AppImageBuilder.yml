@@ -62,6 +62,7 @@ AppDir:
       fi
 
       test -e "$compat_interpreter"
+      install -m 0755 "$SOURCE_DIR/../../data/appimage-manager-apprun.sh" "$TARGET_APPDIR/AppRun"
   files:
     exclude:
       - usr/share/man
