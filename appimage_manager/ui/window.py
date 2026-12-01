@@ -84,6 +84,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._migration_window: Gtk.Window | None = None
         self._migration_label: Gtk.Label | None = None
         self._migration_progress: Gtk.ProgressBar | None = None
+        self._migration_pulse_timeout = 0
 
         self.set_default_size(1200, 820)
         self.set_size_request(760, 560)
@@ -1164,7 +1165,16 @@ class MainWindow(Adw.ApplicationWindow):
         self._migration_window = window
         self._migration_label = label
         self._migration_progress = progress
+        progress.set_pulse_step(0.06)
+        self._migration_pulse_timeout = GLib.timeout_add(110, self._pulse_migration_progress)
         window.present()
+
+    def _pulse_migration_progress(self) -> bool:
+        if not self._migration_progress:
+            self._migration_pulse_timeout = 0
+            return GLib.SOURCE_REMOVE
+        self._migration_progress.pulse()
+        return GLib.SOURCE_CONTINUE
 
     def _update_migration_progress(self, fraction: float, message: str) -> bool:
         if self._migration_progress:
@@ -1195,6 +1205,9 @@ class MainWindow(Adw.ApplicationWindow):
         error: str | None,
     ) -> bool:
         self._settings_save_in_progress = False
+        if self._migration_pulse_timeout:
+            GLib.source_remove(self._migration_pulse_timeout)
+            self._migration_pulse_timeout = 0
         if self._migration_window:
             self._migration_window.destroy()
         self._migration_window = None
