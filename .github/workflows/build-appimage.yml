@@ -63,6 +63,50 @@ jobs:
           file "$appdir/usr/bin/python3.12"
           readelf -l "$appdir/usr/bin/python3.12" | grep -A1 'Requesting program interpreter' || true
 
+      - name: Smoke-test Python and GTK without AppRun hooks
+        shell: bash
+        run: |
+          set -euo pipefail
+          appdir="$RUNNER_TEMP/appimage-inspect/squashfs-root"
+          export ORIGIN="$appdir"
+
+          while IFS= read -r line; do
+            [[ -z "$line" || "$line" == \#* ]] && continue
+            key="${line%%=*}"
+            value="${line#*=}"
+            case "$key" in
+              APPDIR_EXEC_PATH|APPDIR_EXEC_ARGS|APPDIR_PATH_MAPPINGS|APPDIR_LIBC_LINKER_PATH)
+                continue
+                ;;
+            esac
+            eval "export $key=\"$value\""
+          done < "$appdir/AppRun.env"
+
+          system_glibc="$(getconf GNU_LIBC_VERSION | awk '{print $2}')"
+          lowest_glibc="$(printf '%s\\n%s\\n' "$system_glibc" "$APPDIR_LIBC_VERSION" | sort -V | head -n1)"
+          if [[ "$lowest_glibc" == "$APPDIR_LIBC_VERSION" && "$system_glibc" != "$APPDIR_LIBC_VERSION" ]]; then
+            runtime_dir="$appdir/runtime/default"
+            export LD_LIBRARY_PATH="$APPDIR_LIBRARY_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          else
+            runtime_dir="$appdir/runtime/compat"
+            export LD_LIBRARY_PATH="$APPDIR_LIBRARY_PATH:$APPDIR_LIBC_LIBRARY_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          fi
+
+          unset LD_PRELOAD
+          cd "$runtime_dir"
+
+          set +e
+          timeout --signal=TERM --kill-after=5s 15s \\
+            dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 \\
+            "$appdir/usr/bin/python3" -m appimage_manager
+          status=$?
+          set -e
+
+          if [[ "$status" -ne 124 ]]; then
+            echo "Python/GTK не остался запущенным: код $status." >&2
+            exit 1
+          fi
+
       - name: Smoke-test GTK application startup
         shell: bash
         run: |
