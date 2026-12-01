@@ -99,18 +99,37 @@ jobs:
           unset LD_PRELOAD
           cd "$runtime_dir"
 
+          echo "--- ldd python3.12 ---"
+          ldd "$appdir/usr/bin/python3.12" || true
+          echo "--- loader files ---"
+          ls -l "$appdir/runtime/compat/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2" \
+            "$appdir/runtime/compat/lib64/ld-linux-x86-64.so.2"
+
+          log="$RUNNER_TEMP/python-gdb.log"
           set +e
-          timeout --signal=TERM --kill-after=5s 15s \\
-            dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 \\
-            "$appdir/usr/bin/python3" -m appimage_manager
+          timeout --signal=TERM --kill-after=5s 15s \
+            dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 \
+            gdb --quiet --batch \
+              -ex "set pagination off" \
+              -ex run \
+              -ex "info sharedlibrary" \
+              -ex "info proc mappings" \
+              -ex "info symbol $pc" \
+              -ex "x/12i $pc" \
+              -ex "thread apply all bt full" \
+              --args "$appdir/usr/bin/python3.12" -m appimage_manager >"$log" 2>&1
           status=$?
           set -e
 
+          cat "$log"
+          if grep -q "Program received signal SIGSEGV" "$log"; then
+            echo "Упакованный Python завершился с SIGSEGV." >&2
+            exit 1
+          fi
           if [[ "$status" -ne 124 ]]; then
             echo "Python/GTK не остался запущенным: код $status." >&2
             exit 1
           fi
-
       - name: Smoke-test GTK application startup
         shell: bash
         run: |
