@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from appimage_manager.core.icons import MAX_DOWNLOAD_BYTES, fetch_icon_bytes
+from appimage_manager.core.icons import MAX_DOWNLOAD_BYTES, fetch_icon_bytes, normalize_icon_png
 
 
 class FakeResponse:
@@ -58,6 +60,37 @@ class IconDownloadTests(unittest.TestCase):
         with patch("appimage_manager.core.icons.urlopen", return_value=response):
             with self.assertRaisesRegex(ValueError, "12 МБ"):
                 fetch_icon_bytes("https://example.test/large.png")
+
+    def test_normalizes_image_to_square_256px_png(self):
+        try:
+            import gi
+
+            gi.require_version("GdkPixbuf", "2.0")
+            from gi.repository import GdkPixbuf
+        except (ImportError, ValueError):
+            self.skipTest("GdkPixbuf is not installed")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source_path = root / "source.png"
+            target_path = root / "managed.png"
+
+            source = GdkPixbuf.Pixbuf.new(
+                GdkPixbuf.Colorspace.RGB,
+                True,
+                8,
+                80,
+                40,
+            )
+            source.fill(0x336699FF)
+            source.savev(str(source_path), "png", [], [])
+
+            normalize_icon_png(source_path.read_bytes(), target_path)
+            result = GdkPixbuf.Pixbuf.new_from_file(str(target_path))
+
+            self.assertEqual((result.get_width(), result.get_height()), (256, 256))
+            self.assertTrue(result.get_has_alpha())
+            self.assertEqual(target_path.read_bytes()[:8], b"\\x89PNG\\r\\n\\x1a\\n")
 
 
 if __name__ == "__main__":
