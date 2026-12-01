@@ -43,6 +43,9 @@ class ManagerTests(unittest.TestCase):
             self.assertIn("X-AppImage-Version=1.2.3", text)
             self.assertIn("X-AppImage-Path=", text)
             self.assertIn(str(icons), text)
+            self.assertIn(f'Exec="{image.resolve()}"', text)
+            self.assertNotIn("%U", text)
+            self.assertNotIn("%F", text)
 
             record.desktop_path = target
             record.status = "configured"
