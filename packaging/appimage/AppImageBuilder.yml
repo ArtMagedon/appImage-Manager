@@ -42,6 +42,25 @@ AppDir:
     arch: [x86_64]
     env:
       PYTHONPATH: '${APPDIR}/usr/lib/python3/dist-packages'
+  after_runtime:
+    - |
+      set -eu
+      compat_runtime="$TARGET_APPDIR/runtime/compat"
+      compat_loader="$compat_runtime/usr/lib64/ld-linux-x86-64.so.2"
+      compat_loader_fallback="$compat_runtime/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"
+      compat_interpreter="$compat_runtime/lib64/ld-linux-x86-64.so.2"
+
+      mkdir -p "$(dirname "$compat_interpreter")"
+      if [ -e "$compat_loader" ]; then
+        ln -sfn ../usr/lib64/ld-linux-x86-64.so.2 "$compat_interpreter"
+      elif [ -e "$compat_loader_fallback" ]; then
+        ln -sfn ../usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 "$compat_interpreter"
+      else
+        echo "Не найден bundled ELF loader в compat runtime." >&2
+        exit 1
+      fi
+
+      test -e "$compat_interpreter"
   files:
     exclude:
       - usr/share/man
