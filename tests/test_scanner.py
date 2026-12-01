@@ -102,7 +102,7 @@ class ScannerTests(unittest.TestCase):
             managed.mkdir()
             elsewhere.mkdir()
             candidate = elsewhere / "found.AppImage"
-            candidate.write_bytes(b"\\x7fELF" + bytes(8192))
+            candidate.write_bytes(b"\x7fELF" + bytes(8192))
             cancel_event = threading.Event()
             reported = []
 
