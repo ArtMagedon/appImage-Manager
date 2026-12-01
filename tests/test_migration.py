@@ -37,7 +37,7 @@ class StorageMigrationTests(unittest.TestCase):
             )
             unrelated = old_desktops / "unrelated.desktop"
             unrelated.write_text(
-                "[Desktop Entry]\\nType=Application\\nName=Other\\nExec=other-app\\n",
+                "[Desktop Entry]\nType=Application\nName=Other\nExec=other-app\n",
                 encoding="utf-8",
             )
             backup = old_desktops / ".appimage-manager-backups" / "deckcraft.desktop.bak"
