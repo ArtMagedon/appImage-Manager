@@ -71,6 +71,79 @@ class TransferTests(unittest.TestCase):
             self.assertTrue(link.is_symlink())
             self.assertFalse(destination.exists())
 
+    def test_replace_updates_managed_file_atomically_and_keeps_source(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            destination = root / "Applications"
+            downloads = root / "Downloads"
+            destination.mkdir()
+            downloads.mkdir()
+            target = destination / "Demo.AppImage"
+            source = downloads / "New-Demo.AppImage"
+            old_payload = appimage_bytes(b"old-version")
+            new_payload = appimage_bytes(b"new-version")
+            target.write_bytes(old_payload)
+            target.chmod(0o755)
+            source.write_bytes(new_payload)
+            source.chmod(0o644)
+
+            result = AppImageTransfer(destination).replace_file(source, target)
+
+            self.assertEqual(result, target)
+            self.assertEqual(target.read_bytes(), new_payload)
+            self.assertEqual(source.read_bytes(), new_payload)
+            self.assertTrue(target.stat().st_mode & 0o100)
+
+    def test_invalid_replacement_keeps_current_appimage_unchanged(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            destination = root / "Applications"
+            downloads = root / "Downloads"
+            destination.mkdir()
+            downloads.mkdir()
+            target = destination / "Demo.AppImage"
+            source = downloads / "broken.AppImage"
+            original = appimage_bytes(b"working-version")
+            target.write_bytes(original)
+            source.write_bytes(b"not an ELF AppImage" + bytes(8192))
+
+            with self.assertRaisesRegex(ValueError, "не является ELF"):
+                AppImageTransfer(destination).replace_file(source, target)
+
+            self.assertEqual(target.read_bytes(), original)
+            self.assertTrue(source.exists())
+            self.assertFalse(any(destination.glob("*.part")))
+
+    def test_replace_rejects_source_that_is_current_target(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            destination = Path(temporary) / "Applications"
+            destination.mkdir()
+            target = destination / "Demo.AppImage"
+            target.write_bytes(appimage_bytes())
+
+            with self.assertRaisesRegex(ValueError, "уже является текущим"):
+                AppImageTransfer(destination).replace_file(target, target)
+
+            self.assertTrue(target.is_file())
+
+    def test_replace_rejects_symlink_source(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            destination = root / "Applications"
+            destination.mkdir()
+            target = destination / "Demo.AppImage"
+            target.write_bytes(appimage_bytes(b"old"))
+            real_source = root / "real.AppImage"
+            real_source.write_bytes(appimage_bytes(b"new"))
+            source_link = root / "linked.AppImage"
+            source_link.symlink_to(real_source)
+
+            with self.assertRaisesRegex(ValueError, "Символические ссылки"):
+                AppImageTransfer(destination).replace_file(source_link, target)
+
+            self.assertEqual(target.read_bytes(), appimage_bytes(b"old"))
+            self.assertTrue(real_source.exists())
+
     def test_downloads_to_managed_directory_and_marks_file_executable(self):
         payload = appimage_bytes()
         class Handler(BaseHTTPRequestHandler):
