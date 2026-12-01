@@ -32,6 +32,14 @@ class AppImageScanner:
         self.inspector = inspector or AppImageInspector()
         self._metadata_cache: dict[str, tuple[int, int, int, AppImageMetadata]] = {}
 
+    def invalidate(self, path: str | Path) -> None:
+        """Discard cached metadata after the contents of an AppImage change."""
+        try:
+            key = str(Path(path).expanduser().resolve())
+        except (OSError, RuntimeError):
+            key = str(Path(path).expanduser())
+        self._metadata_cache.pop(key, None)
+
     def discover_appimages(
         self,
         exclude_dir: str | Path,
