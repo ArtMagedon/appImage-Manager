@@ -84,6 +84,7 @@ def normalize_icon_png(data: bytes, target: Path) -> Path:
         scaled_width,
         scaled_height,
         GdkPixbuf.InterpType.BILINEAR,
+        255,
     )
     if scaled is None:
         raise ValueError("Не удалось изменить размер изображения")
