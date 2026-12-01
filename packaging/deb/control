@@ -1,0 +1,11 @@
+Package: appimage-manager
+Version: 0.1.0
+Section: utils
+Priority: optional
+Architecture: all
+Maintainer: AppImage Manager contributors
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1, squashfs-tools
+Recommends: desktop-file-utils
+Description: GNOME AppImage manager
+ GTK4/libadwaita application for discovering AppImages, inspecting their
+ metadata, and creating and validating desktop entries.

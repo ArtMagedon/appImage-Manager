@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.mikosmart.AppImageManager</id>
+  <name>AppImage Manager</name>
+  <summary>Manage AppImage applications and desktop entries</summary>
+  <summary xml:lang="ru">Управление AppImage и desktop-файлами</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <description>
+    <p>A GTK4 and libadwaita application for discovering AppImages, inspecting embedded metadata, creating and validating desktop entries, and managing application icons.</p>
+  </description>
+  <launchable type="desktop-id">org.mikosmart.AppImageManager.desktop</launchable>
+  <provides><id>org.mikosmart.AppImageManager.desktop</id></provides>
+  <releases><release version="0.1.0" date="2026-12-01"/></releases>
+</component>

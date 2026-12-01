@@ -1,0 +1,27 @@
+app-id: org.mikosmart.AppImageManager
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: appimage-manager
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --filesystem=home
+  - --talk-name=org.freedesktop.portal.Desktop
+  - --talk-name=org.freedesktop.Flatpak
+modules:
+  - name: appimage-manager
+    buildsystem: simple
+    build-commands:
+      - install -D -m 0755 data/appimage-manager-launcher.sh /app/bin/appimage-manager
+      - install -d /app/share/appimage-manager
+      - cp -a appimage_manager /app/share/appimage-manager/
+      - find /app/share/appimage-manager/appimage_manager -type d -name __pycache__ -prune -exec rm -rf {} +
+      - install -D -m 0644 data/org.mikosmart.AppImageManager.desktop /app/share/applications/org.mikosmart.AppImageManager.desktop
+      - install -D -m 0644 data/org.mikosmart.AppImageManager.svg /app/share/icons/hicolor/scalable/apps/org.mikosmart.AppImageManager.svg
+      - install -D -m 0644 data/org.mikosmart.AppImageManager.metainfo.xml /app/share/metainfo/org.mikosmart.AppImageManager.metainfo.xml
+    sources:
+      - type: dir
+        path: ../..

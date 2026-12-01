@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=AppImage Manager
+Name[ru]=Менеджер AppImage
+Comment=Manage AppImage applications and desktop integration
+Comment[ru]=Управление AppImage-приложениями и интеграцией с рабочим столом
+Exec=appimage-manager
+Icon=org.mikosmart.AppImageManager
+Terminal=false
+Categories=Utility;System;
+Keywords=AppImage;Applications;Desktop;Manager;
+StartupNotify=true

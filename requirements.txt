@@ -1,0 +1,2 @@
+# PyGObject/GTK bindings should be installed from the OS packages, not pip.
+# Runtime Python dependencies beyond the standard library: PyGObject (gi).

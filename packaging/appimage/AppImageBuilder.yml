@@ -1,0 +1,45 @@
+version: 1
+script:
+  - install -d "$TARGET_APPDIR/usr/lib/python3/dist-packages" "$TARGET_APPDIR/usr/bin" "$TARGET_APPDIR/usr/share/applications" "$TARGET_APPDIR/usr/share/icons/hicolor/scalable/apps" "$TARGET_APPDIR/usr/share/metainfo"
+  - cp -a "$SOURCE_DIR/../../appimage_manager" "$TARGET_APPDIR/usr/lib/python3/dist-packages/"
+  - find "$TARGET_APPDIR/usr/lib/python3/dist-packages/appimage_manager" -type d -name __pycache__ -prune -exec rm -rf {} +
+  - install -m 0755 "$SOURCE_DIR/../../data/appimage-manager-appimage.sh" "$TARGET_APPDIR/usr/bin/appimage-manager"
+  - install -m 0644 "$SOURCE_DIR/../../data/org.mikosmart.AppImageManager.desktop" "$TARGET_APPDIR/usr/share/applications/org.mikosmart.AppImageManager.desktop"
+  - install -m 0644 "$SOURCE_DIR/../../data/org.mikosmart.AppImageManager.svg" "$TARGET_APPDIR/usr/share/icons/hicolor/scalable/apps/org.mikosmart.AppImageManager.svg"
+  - install -m 0644 "$SOURCE_DIR/../../data/org.mikosmart.AppImageManager.metainfo.xml" "$TARGET_APPDIR/usr/share/metainfo/org.mikosmart.AppImageManager.metainfo.xml"
+AppDir:
+  path: ./AppDir
+  app_info:
+    id: org.mikosmart.AppImageManager
+    name: AppImage Manager
+    icon: org.mikosmart.AppImageManager
+    version: 0.1.0
+    exec: usr/bin/appimage-manager
+    exec_args: $@
+  apt:
+    arch: amd64
+    sources:
+      - sourceline: 'deb [arch=amd64] http://archive.ubuntu.com/ubuntu noble main universe'
+    include:
+      - python3
+      - python3-gi
+      - gir1.2-gtk-4.0
+      - gir1.2-adw-1
+      - libgtk-4-1
+      - libadwaita-1-0
+      - squashfs-tools
+      - desktop-file-utils
+    exclude: []
+  runtime:
+    arch: [x86_64]
+    env:
+      PYTHONPATH: '${APPDIR}/usr/lib/python3/dist-packages'
+  files:
+    exclude:
+      - usr/share/man
+      - usr/share/doc/*/README.*
+      - usr/share/doc/*/changelog.*
+      - usr/share/doc/*/NEWS.*
+AppImage:
+  arch: x86_64
+  file_name: AppImage-Manager-${ARCH}.AppImage
