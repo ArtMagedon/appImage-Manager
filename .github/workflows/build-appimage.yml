@@ -106,7 +106,7 @@ jobs:
               -ex run -ex "info sharedlibrary" -ex "info proc mappings" \
               -ex 'info symbol $pc' -ex 'x/12i $pc' \
               -ex "thread apply all bt full" \
-              --args "$appdir/usr/bin/python3.12" -m appimage_manager
+              --args "$runtime_dir/lib64/ld-linux-x86-64.so.2" --library-path "$app_ld_library_path" "$appdir/usr/bin/python3.12" -m appimage_manager
           status=$?
           set -e
           if [[ "$status" -ne 124 ]]; then
