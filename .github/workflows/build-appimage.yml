@@ -45,6 +45,7 @@ jobs:
           test -x "$appdir/usr/bin/python3"
           test -x "$appdir/usr/bin/appimage-manager"
           test -d "$appdir/usr/lib/python3/dist-packages/appimage_manager"
+          test -e "$appdir/usr/lib/x86_64-linux-gnu/libjpeg.so.8"
           test -f "$appdir/usr/share/applications/org.mikosmart.AppImageManager.desktop"
           test -f "$appdir/usr/share/metainfo/org.mikosmart.AppImageManager.metainfo.xml"
           test -f "$appdir/AppRun.env"
