@@ -10,7 +10,7 @@ from appimage_manager.core.transfer import AppImageTransfer
 
 
 def appimage_bytes(marker: bytes = b"demo") -> bytes:
-    return b"\\x7fELF" + marker + bytes(8192)
+    return b"\x7fELF" + marker + bytes(8192)
 
 
 class TransferTests(unittest.TestCase):
