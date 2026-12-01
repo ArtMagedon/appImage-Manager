@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import os
+import shutil
 import subprocess
 import threading
 import time
@@ -1355,6 +1356,10 @@ class MainWindow(Adw.ApplicationWindow):
             self.toast(f"{self.t('delete_failed')}: {exc}")
             return
 
+        updater = shutil.which("update-desktop-database")
+        desktop_root = Path(self.settings.desktop_dir).expanduser()
+        if updater and desktop_root.is_dir():
+            subprocess.run([updater, str(desktop_root)], capture_output=True, timeout=8, check=False)
         self.current_record = None
         self.show_overview()
         self.refresh_records()
@@ -1744,6 +1749,8 @@ class MainWindow(Adw.ApplicationWindow):
         self.search_entry.set_placeholder_text(self.t("search"))
         self.refresh_button.set_tooltip_text(self.t("scan_now"))
         self.header_view_button.set_tooltip_text(self.t("settings"))
+        self.header_scan_button.set_tooltip_text(self.t("scanner_button"))
+        self.add_button.set_tooltip_text(self.t("add_app"))
         self._apply_theme()
         self._connect_monitors()
 
