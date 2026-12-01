@@ -4,7 +4,7 @@ import filecmp
 import os
 import re
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -21,7 +21,7 @@ class MigrationSummary:
     icons: int = 0
     desktop_files: int = 0
     backups: int = 0
-    warnings: list[str] | None = None
+    warnings: list[str] = field(default_factory=list)
 
 
 class StorageMigrator:
@@ -111,7 +111,7 @@ class StorageMigrator:
             progress(0.0, "starting")
 
         copied: list[Path] = []
-        staged: list[Path] = []
+        staged: list[tuple[Path, Path]] = []
         committed: list[tuple[Path, bytes | None, int | None]] = []
         source_image_map: dict[Path, Path] = {}
         source_icon_map: dict[Path, Path] = {}
@@ -188,14 +188,9 @@ class StorageMigrator:
                 temporary = target.with_name(f".{target.name}.migration-{os.getpid()}.tmp")
                 temporary.write_text(text, encoding="utf-8")
                 os.chmod(temporary, 0o644)
-                staged.append(temporary)
-                # Store the selected final path with the staged file.
-                staged[-1] = temporary
-                # A sidecar map avoids deriving a destination from a temporary filename.
-                self._staged_targets[temporary] = target
+                staged.append((temporary, target))
 
-            for temporary in staged:
-                target = self._staged_targets.pop(temporary)
+            for temporary, target in staged:
                 previous = target.read_bytes() if target.exists() else None
                 previous_mode = target.stat().st_mode if target.exists() else None
                 os.replace(temporary, target)
@@ -231,9 +226,8 @@ class StorageMigrator:
                             target.chmod(mode)
                 except OSError:
                     pass
-            for temporary in staged:
+            for temporary, _target in staged:
                 temporary.unlink(missing_ok=True)
-                self._staged_targets.pop(temporary, None)
             for path in reversed(copied):
                 try:
                     path.unlink(missing_ok=True)
@@ -308,5 +302,3 @@ class StorageMigrator:
         except OSError as exc:
             warnings.append(f"{source}: {exc}")
 
-    # Temporary desktop destinations are scoped to this service invocation.
-    _staged_targets: dict[Path, Path] = {}
