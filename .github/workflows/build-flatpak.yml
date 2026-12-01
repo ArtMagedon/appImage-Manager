@@ -94,7 +94,7 @@ jobs:
           bundle="dist/${{ steps.version.outputs.bundle_name }}"
           test -s "$bundle"
           file "$bundle"
-          sha256sum "$bundle" > "$bundle.sha256"
+          (cd "$(dirname "$bundle")" && sha256sum "$(basename "$bundle")" > "$(basename "$bundle").sha256")
           echo "bundle_path=$bundle" >> "$GITHUB_OUTPUT"
 
       - name: Install the exported Flatpak bundle
