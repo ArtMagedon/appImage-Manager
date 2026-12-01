@@ -85,6 +85,16 @@ STRINGS = {
     "no_raw_file": {"ru": "Сначала сохраните приложение, чтобы создать .desktop-файл.", "en": "Save the application first to create its .desktop file."},
     "desktop_matches": {"ru": "Найденные связанные файлы", "en": "Matching desktop files"},
     "confirm_reset": {"ru": "Пути к папкам будут восстановлены. Другие настройки не изменятся.", "en": "Folder paths will be reset. Other settings will remain unchanged."},
+    "exec_locked_help": {"ru": "Команда формируется автоматически: прямой запуск выбранного AppImage без аргументов. Изменить её нельзя.", "en": "Generated automatically: launches the selected AppImage directly without arguments. This field cannot be edited."},
+    "moving_data": {"ru": "Перенос данных", "en": "Moving data"},
+    "migration_starting": {"ru": "Подготовка переноса…", "en": "Preparing migration…"},
+    "migration_done": {"ru": "Перенос завершён", "en": "Migration complete"},
+    "migration_appimage": {"ru": "AppImage", "en": "AppImage"},
+    "migration_icon": {"ru": "Иконка", "en": "Icon"},
+    "migration_desktop": {"ru": "Desktop-файл", "en": "Desktop file"},
+    "migration_backup": {"ru": "Резервная копия", "en": "Backup"},
+    "migration_warning": {"ru": "Данные перенесены, но некоторые старые файлы не удалось удалить.", "en": "Data was moved, but some old files could not be removed."},
+    "migration_failed": {"ru": "Не удалось перенести данные", "en": "Could not move data"},
 }
 
 
