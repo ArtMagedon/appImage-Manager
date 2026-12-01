@@ -128,7 +128,10 @@ class DesktopDocument:
 def exec_tokens(exec_value: str) -> list[str]:
     try:
         # A literal percent is encoded as %% in the Desktop Entry Exec grammar.
-        return [token.replace("%%", "%") for token in shlex.split(exec_value, posix=True)]
+        return [
+            token.replace("\\\\$", "$").replace("\\\\`", "`").replace("%%", "%")
+            for token in shlex.split(exec_value, posix=True)
+        ]
     except ValueError:
         return []
 
