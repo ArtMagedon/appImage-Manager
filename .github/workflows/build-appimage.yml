@@ -70,6 +70,9 @@ jobs:
           appdir="$RUNNER_TEMP/appimage-inspect/squashfs-root"
           export ORIGIN="$appdir"
 
+          # AppRun.env references optional host variables such as XDG_DATA_DIRS.
+          # Treat missing host values as empty while expanding its assignments.
+          set +u
           while IFS= read -r line; do
             [[ -z "$line" || "$line" == \#* ]] && continue
             key="${line%%=*}"
@@ -81,6 +84,7 @@ jobs:
             esac
             eval "export $key=\"$value\""
           done < "$appdir/AppRun.env"
+          set -u
 
           system_glibc="$(getconf GNU_LIBC_VERSION | awk '{print $2}')"
           lowest_glibc="$(printf '%s\\n%s\\n' "$system_glibc" "$APPDIR_LIBC_VERSION" | sort -V | head -n1)"
