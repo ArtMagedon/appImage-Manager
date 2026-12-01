@@ -1150,6 +1150,7 @@ class MainWindow(Adw.ApplicationWindow):
             "Не найдена секция [Desktop Entry]": "[Desktop Entry] section is missing",
             "Поле Exec обязательно": "Exec is required",
             "Поле Exec должно указывать на выбранный AppImage": "Exec must point to the selected AppImage",
+            "Поле Exec должно содержать только путь к AppImage": "Exec must contain only the path to the AppImage",
             "Выберите иконку или заполните поле Icon": "Choose an icon or fill in Icon",
             "Файл иконки не найден: ": "Icon file not found: ",
             "Поддерживаются PNG, SVG и XPM": "Supported formats: PNG, SVG and XPM",
