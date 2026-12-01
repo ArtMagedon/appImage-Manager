@@ -104,7 +104,7 @@ jobs:
             dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 \
             /usr/bin/gdb --quiet --batch -x "$commands" \
               -ex run -ex "info sharedlibrary" -ex "info proc mappings" \
-              -ex "info symbol \\$pc" -ex "x/12i \\$pc" \
+              -ex 'info symbol $pc' -ex 'x/12i $pc' \
               -ex "thread apply all bt full" \
               --args "$appdir/usr/bin/python3.12" -m appimage_manager
           status=$?
