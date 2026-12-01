@@ -52,6 +52,32 @@ class ManagerTests(unittest.TestCase):
             self.assertTrue(backups)
             self.assertIn("Name=Renamed", target.read_text(encoding="utf-8"))
 
+    def test_unknown_version_is_not_written_as_a_fake_desktop_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            images = root / "Applications"
+            desktops = root / "applications"
+            images.mkdir()
+            desktops.mkdir()
+            image = images / "NoVersion.AppImage"
+            image.write_bytes(b"fixture")
+            image.chmod(0o755)
+            settings = Settings(
+                appimage_dir=str(images), desktop_dir=str(desktops), icons_dir=str(root / "icons"),
+                required_fields=["Name", "Exec"],
+            )
+            record = AppRecord(
+                path=image,
+                metadata=AppImageMetadata(path=image, name="No Version", executable=True),
+                status="unlinked",
+            )
+            target = AppImageManager(settings).save(
+                record,
+                {"Name": "No Version", "Exec": f'"{image}" %U'},
+                "[Desktop Entry]\\nType=Application\\n",
+            )
+            self.assertNotIn("X-AppImage-Version=", target.read_text(encoding="utf-8"))
+
     def test_icon_can_be_optional_when_settings_allow_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
