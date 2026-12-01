@@ -98,7 +98,7 @@ jobs:
           : > "$commands"
           set +u
           while IFS= read -r line; do
-            [[ -z "$line" || "$line" == #* ]] && continue
+            [[ -z "$line" || "$line" == \#* ]] && continue
             key="${line%%=*}"
             value="${line#*=}"
             case "$key" in
