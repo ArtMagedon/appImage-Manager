@@ -34,6 +34,7 @@ class AppImageInspector:
 
     def __init__(self, timeout: int = 35):
         self.timeout = timeout
+        self._offset_cache: dict[Path, int] = {}
 
     def inspect(self, path: Path) -> AppImageMetadata:
         stat = path.stat()
@@ -51,7 +52,7 @@ class AppImageInspector:
         except FileNotFoundError:
             metadata.inspection_note = "Не найден unsquashfs (пакет squashfs-tools)"
             return metadata
-        except (subprocess.TimeoutExpired, subprocess.CalledProcessError, OSError) as exc:
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError, OSError, RuntimeError) as exc:
             metadata.inspection_note = f"Не удалось прочитать SquashFS: {exc}"
             return metadata
 
@@ -162,8 +163,9 @@ class AppImageInspector:
         )
 
     def _list_files(self, path: Path) -> list[str]:
+        offset = self._appimage_offset(path)
         process = subprocess.run(
-            self._unsquashfs_command(["-l", str(path)]),
+            self._unsquashfs_command(["-o", str(offset), "-l", str(path)]),
             capture_output=True,
             text=True,
             timeout=self.timeout,
@@ -195,7 +197,9 @@ class AppImageInspector:
         for candidate in candidates:
             try:
                 result = subprocess.run(
-                    self._unsquashfs_command(["-cat", str(image), candidate]),
+                    self._unsquashfs_command([
+                        "-o", str(self._appimage_offset(image)), "-cat", str(image), candidate
+                    ]),
                     capture_output=True,
                     timeout=self.timeout,
                     check=True,
@@ -206,6 +210,36 @@ class AppImageInspector:
         if last_error:
             raise last_error
         raise OSError(f"Не удалось извлечь {internal_path}")
+
+    def _appimage_offset(self, image: Path) -> int:
+        image = image.resolve()
+        if image in self._offset_cache:
+            return self._offset_cache[image]
+        command = [str(image), "--appimage-offset"]
+        if os.environ.get("FLATPAK_ID"):
+            command = ["flatpak-spawn", "--host", *command]
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=self.timeout,
+            check=False,
+        )
+        if result.returncode:
+            diagnostic = (result.stderr or result.stdout or "").strip()
+            raise RuntimeError(
+                diagnostic or f"AppImage runtime не смог определить offset (код {result.returncode})"
+            )
+        try:
+            offset = int(result.stdout.strip())
+        except ValueError as exc:
+            raise RuntimeError(
+                f"AppImage runtime вернул некорректное смещение: {result.stdout.strip()!r}"
+            ) from exc
+        if offset < 0:
+            raise RuntimeError(f"AppImage runtime вернул отрицательное смещение: {offset}")
+        self._offset_cache[image] = offset
+        return offset
 
     @staticmethod
     def _unsquashfs_command(arguments: list[str]) -> list[str]:
