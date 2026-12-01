@@ -246,7 +246,7 @@ class StorageMigrator:
                     path.unlink(missing_ok=True)
                 except OSError:
                     pass
-            raise RuntimeError(f"Не удалось перенести данные: {exc}") from exc
+            raise RuntimeError(str(exc)) from exc
 
         if progress:
             progress(1.0, "done")
