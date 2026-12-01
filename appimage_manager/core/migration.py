@@ -27,7 +27,7 @@ class MigrationSummary:
 class StorageMigrator:
     """Moves AppImage Manager data when one of its configured storage paths changes."""
 
-    _MANAGED_ICON = re.compile(r"-[0-9a-f]{8}\\.(?:png|svg|xpm)$", re.IGNORECASE)
+    _MANAGED_ICON = re.compile(r"-[0-9a-f]{8}\.(?:png|svg|xpm)$", re.IGNORECASE)
 
     def migrate(
         self,
@@ -58,7 +58,7 @@ class StorageMigrator:
 
         image_sources = self._files_with_suffix(old_images, ".appimage")
         image_source_map = {self._path(path): path for path in image_sources}
-        managed_desktops: list[tuple[Path, dict[str, str], str]] = []
+        managed_desktops: list[tuple[Path, dict[str, str]]] = []
         desktop_sources = sorted(old_desktops.glob("*.desktop")) if old_desktops.is_dir() else []
         for desktop in desktop_sources:
             try:
@@ -73,14 +73,14 @@ class StorageMigrator:
             marker = values.get("X-AppImage-Path", "").strip()
             is_managed = bool(marker) or (resolved_image is not None and resolved_image in image_source_map)
             if is_managed:
-                managed_desktops.append((desktop, values, str(image_path) if image_path else marker))
+                managed_desktops.append((desktop, values))
 
         icon_sources: dict[Path, Path] = {}
         if move_icons and old_icons.is_dir():
             for icon in old_icons.rglob("*"):
                 if icon.is_file() and self._MANAGED_ICON.search(icon.name):
                     icon_sources[self._path(icon)] = icon
-            for _desktop, values, _image in managed_desktops:
+            for _desktop, values in managed_desktops:
                 icon_value = values.get("Icon", "").strip()
                 if not icon_value:
                     continue
@@ -160,7 +160,7 @@ class StorageMigrator:
                     report(f"backup:{source.name}")
 
             desktop_rewrites: list[tuple[Path, Path, str]] = []
-            for source, values, associated in managed_desktops:
+            for source, values in managed_desktops:
                 document = DesktopDocument.from_file(source)
                 image_path = self._associated_image(values)
                 marker = values.get("X-AppImage-Path", "").strip()
