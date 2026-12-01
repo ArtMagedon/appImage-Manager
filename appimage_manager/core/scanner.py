@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import os
+import threading
 from dataclasses import dataclass, field
 from typing import Callable
 from pathlib import Path
@@ -9,6 +10,10 @@ from pathlib import Path
 from .appimage import AppImageInspector, AppImageMetadata
 from .config import Settings
 from .desktop_entry import exec_tokens, parse_desktop_text
+
+
+class ScanCancelled(Exception):
+    """Raised when a filesystem discovery scan is cancelled by the user."""
 
 
 @dataclass
@@ -32,6 +37,7 @@ class AppImageScanner:
         exclude_dir: str | Path,
         root: str | Path = "/",
         progress: Callable[[str], None] | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> list[Path]:
         """Recursively find AppImage ELF files, excluding the managed storage folder."""
         excluded = Path(exclude_dir).expanduser().resolve()
@@ -50,9 +56,13 @@ class AppImageScanner:
 
         found: list[Path] = []
         for current, directories, filenames in os.walk(scan_root, topdown=True, followlinks=False):
+            if cancel_event and cancel_event.is_set():
+                raise ScanCancelled()
             current_path = Path(current)
             retained: list[str] = []
             for directory in directories:
+                if cancel_event and cancel_event.is_set():
+                    raise ScanCancelled()
                 candidate = current_path / directory
                 if candidate.is_symlink():
                     continue
@@ -69,7 +79,11 @@ class AppImageScanner:
 
             if progress:
                 progress(str(current_path))
+            if cancel_event and cancel_event.is_set():
+                raise ScanCancelled()
             for filename in filenames:
+                if cancel_event and cancel_event.is_set():
+                    raise ScanCancelled()
                 if Path(filename).suffix.casefold() != ".appimage":
                     continue
                 candidate = current_path / filename
@@ -82,6 +96,8 @@ class AppImageScanner:
                     found.append(candidate)
                 except OSError:
                     continue
+        if cancel_event and cancel_event.is_set():
+            raise ScanCancelled()
         return sorted(found, key=lambda path: str(path).casefold())
 
     def scan(self, settings: Settings) -> list[AppRecord]:
