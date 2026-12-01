@@ -21,20 +21,18 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Validate GitLab secrets
+      - name: Check GitLab configuration
+        id: gitlab-config
         env:
           GITLAB_REPOSITORY_URL: ${{ secrets.GITLAB_REPOSITORY_URL }}
           GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
         run: |
           set -euo pipefail
-          test -n "$GITLAB_REPOSITORY_URL" || {
-            echo "::error::Set the GITLAB_REPOSITORY_URL repository secret."
-            exit 1
-          }
-          test -n "$GITLAB_TOKEN" || {
-            echo "::error::Set the GITLAB_TOKEN repository secret."
-            exit 1
-          }
+          if [ -z "$GITLAB_REPOSITORY_URL" ] || [ -z "$GITLAB_TOKEN" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::GitLab mirror is not configured yet. Add GITLAB_REPOSITORY_URL and GITLAB_TOKEN repository secrets."
+            exit 0
+          fi
           case "$GITLAB_REPOSITORY_URL" in
             https://*) ;;
             *)
@@ -42,8 +40,10 @@ jobs:
               exit 1
               ;;
           esac
+          echo "configured=true" >> "$GITHUB_OUTPUT"
 
       - name: Push branches and tags to GitLab
+        if: steps.gitlab-config.outputs.configured == 'true'
         env:
           GITLAB_REPOSITORY_URL: ${{ secrets.GITLAB_REPOSITORY_URL }}
           GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
