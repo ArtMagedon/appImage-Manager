@@ -503,6 +503,10 @@ class MainWindow(Adw.ApplicationWindow):
         choose_button.set_halign(Gtk.Align.START)
         choose_button.connect("clicked", lambda *_: self._choose_icon())
         icon_controls.append(choose_button)
+        download_button = Gtk.Button(label=self.t("download_icon"))
+        download_button.set_halign(Gtk.Align.START)
+        download_button.connect("clicked", lambda *_: self._download_icon_dialog())
+        icon_controls.append(download_button)
         extract_button = Gtk.Button(label=self.t("extract_icon"))
         extract_button.set_halign(Gtk.Align.START)
         extract_button.set_sensitive(bool(self.current_record.metadata.icon_candidates))
@@ -727,6 +731,85 @@ class MainWindow(Adw.ApplicationWindow):
                 except Exception as exc:
                     self.toast(str(exc))
         dialog.destroy()
+
+    def _download_icon_dialog(self) -> None:
+        if not self.current_record:
+            return
+        dialog = Gtk.Dialog()
+        dialog.set_title(self.t("download_icon"))
+        dialog.set_transient_for(self)
+        dialog.set_modal(True)
+        dialog.add_button(self.t("back"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(self.t("download"), Gtk.ResponseType.ACCEPT)
+        dialog.set_default_response(Gtk.ResponseType.ACCEPT)
+
+        content = dialog.get_content_area()
+        content.set_spacing(10)
+        content.set_margin_start(18)
+        content.set_margin_end(18)
+        content.set_margin_top(16)
+        content.set_margin_bottom(16)
+
+        help_label = Gtk.Label(label=self.t("icon_url_help"))
+        help_label.set_xalign(0)
+        help_label.set_wrap(True)
+        content.append(help_label)
+
+        url_entry = Gtk.Entry()
+        url_entry.set_placeholder_text("https://example.com/icon.png")
+        url_entry.set_input_purpose(Gtk.InputPurpose.URL)
+        url_entry.set_activates_default(True)
+        content.append(url_entry)
+
+        dialog.connect("response", self._on_download_icon_response, url_entry)
+        dialog.present()
+
+    def _on_download_icon_response(
+        self,
+        dialog: Gtk.Dialog,
+        response: int,
+        url_entry: Gtk.Entry,
+    ) -> None:
+        if response == Gtk.ResponseType.ACCEPT and self.current_record:
+            url = url_entry.get_text().strip()
+            if not url:
+                self.toast(self.t("icon_url_required"))
+                dialog.destroy()
+                return
+            appimage_path = str(self.current_record.path.resolve())
+            self.toast(self.t("downloading_icon"))
+
+            def worker() -> None:
+                try:
+                    stored = self.manager.download_icon(url, Path(appimage_path))
+                    error = None
+                except Exception as exc:
+                    stored = None
+                    error = str(exc)
+                GLib.idle_add(self._finish_icon_download, appimage_path, stored, error)
+
+            threading.Thread(target=worker, daemon=True).start()
+        dialog.destroy()
+
+    def _finish_icon_download(
+        self,
+        appimage_path: str,
+        stored: Path | None,
+        error: str | None,
+    ) -> bool:
+        if not self.current_record or str(self.current_record.path.resolve()) != appimage_path:
+            return GLib.SOURCE_REMOVE
+        if error:
+            self.toast(error)
+            return GLib.SOURCE_REMOVE
+        if stored and self._icon_path_entry:
+            self._syncing = True
+            self._icon_path_entry.set_text(str(stored))
+            self._syncing = False
+            self._set_icon_preview(str(stored))
+            self._on_form_changed()
+            self.toast(self.t("icon_downloaded"))
+        return GLib.SOURCE_REMOVE
 
     def _extract_icon(self) -> None:
         if not self.current_record:
