@@ -1,0 +1,126 @@
+name: Build Flatpak
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-flatpak.yml"
+      - "appimage_manager/**"
+      - "data/**"
+      - "packaging/flatpak/**"
+      - "scripts/build-flatpak.sh"
+      - "pyproject.toml"
+      - "tests/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-flatpak-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-flatpak:
+    name: Build and verify Flatpak
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Require main branch
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "Сборка Flatpak разрешена только из ветки main." >&2
+            exit 1
+          fi
+
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            dbus-daemon dbus-x11 flatpak flatpak-builder \
+            gir1.2-gdkpixbuf-2.0 python3-gi squashfs-tools xauth xvfb
+
+      - name: Compile Python files
+        run: /usr/bin/python3 -m compileall -q appimage_manager tests
+
+      - name: Run unit tests
+        env:
+          PYTHONPATH: .
+        run: /usr/bin/python3 -m unittest discover -s tests -v
+
+      - name: Configure Flathub
+        run: |
+          flatpak remote-add --user --if-not-exists flathub \
+            https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak remote-info --user flathub org.gnome.Platform//51
+          flatpak remote-info --user flathub org.gnome.Sdk//51
+
+      - name: Determine bundle name
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          short_sha="${GITHUB_SHA:0:12}"
+          echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
+          echo "bundle_name=AppImageManager-${short_sha}-x86_64.flatpak" >> "$GITHUB_OUTPUT"
+
+      - name: Build Flatpak bundle
+        env:
+          FLATPAK_BUNDLE_NAME: ${{ steps.version.outputs.bundle_name }}
+          FLATPAK_ARCH: x86_64
+          FLATPAK_BRANCH: stable
+        run: ./scripts/build-flatpak.sh
+
+      - name: Verify installed Flatpak application
+        shell: bash
+        run: |
+          set -euo pipefail
+          flatpak info --user org.mikosmart.AppImageManager
+          metadata="$(flatpak info --user --show-metadata org.mikosmart.AppImageManager)"
+          grep -Fq 'runtime=org.gnome.Platform/x86_64/51' <<< "$metadata"
+
+          flatpak run --user --command=sh org.mikosmart.AppImageManager -c '
+            test -x /app/bin/appimage-manager &&
+            test -f /app/share/appimage-manager/appimage_manager/__main__.py &&
+            test -f /app/share/applications/org.mikosmart.AppImageManager.desktop
+          '
+
+      - name: Smoke-test Flatpak GTK application
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +e
+          timeout --signal=TERM --kill-after=5s 15s \
+            dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 \
+            flatpak run --user --branch=stable org.mikosmart.AppImageManager
+          status=$?
+          set -e
+          if [[ "$status" -ne 124 ]]; then
+            echo "Flatpak-приложение не осталось запущенным в тестовой графической сессии (код $status)." >&2
+            exit 1
+          fi
+
+      - name: Verify Flatpak bundle
+        id: bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="dist/${{ steps.version.outputs.bundle_name }}"
+          test -s "$bundle"
+          file "$bundle"
+          sha256sum "$bundle" > "$bundle.sha256"
+          echo "bundle_path=$bundle" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Flatpak bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: AppImage-Manager-Flatpak-${{ steps.version.outputs.short_sha }}
+          path: |
+            ${{ steps.bundle.outputs.bundle_path }}
+            ${{ steps.bundle.outputs.bundle_path }}.sha256
+          if-no-files-found: error
+          retention-days: 30
