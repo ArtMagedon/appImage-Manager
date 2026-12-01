@@ -52,6 +52,16 @@ jobs:
           PYTHONPATH: .
         run: /usr/bin/python3 -m unittest discover -s tests -v
 
+      - name: Validate desktop and AppStream metadata
+        run: |
+          set -euo pipefail
+          desktop-file-validate data/org.mikosmart.AppImageManager.desktop
+          /usr/bin/python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          ET.parse("data/org.mikosmart.AppImageManager.metainfo.xml")
+          print("AppStream XML is well-formed.")
+          PY
+
       - name: Configure Flathub
         run: |
           flatpak remote-add --user --if-not-exists flathub \
@@ -75,21 +85,44 @@ jobs:
           FLATPAK_BRANCH: stable
         run: ./scripts/build-flatpak.sh
 
-      - name: Verify installed Flatpak application
+      - name: Verify generated bundle
+        id: bundle
         shell: bash
         run: |
           set -euo pipefail
-          flatpak info --user org.mikosmart.AppImageManager
+          bundle="dist/${{ steps.version.outputs.bundle_name }}"
+          test -s "$bundle"
+          file "$bundle"
+          sha256sum "$bundle" > "$bundle.sha256"
+          echo "bundle_path=$bundle" >> "$GITHUB_OUTPUT"
+
+      - name: Install the exported Flatpak bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          flatpak uninstall --user --noninteractive --assumeyes \
+            org.mikosmart.AppImageManager || true
+          flatpak install --user --noninteractive --assumeyes --bundle \
+            "${{ steps.bundle.outputs.bundle_path }}"
+
+      - name: Verify installed bundle contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref="$(flatpak info --user --show-ref org.mikosmart.AppImageManager)"
+          test "$ref" = "app/org.mikosmart.AppImageManager/x86_64/stable"
+
           metadata="$(flatpak info --user --show-metadata org.mikosmart.AppImageManager)"
           grep -Fq 'runtime=org.gnome.Platform/x86_64/51' <<< "$metadata"
 
           flatpak run --user --command=sh org.mikosmart.AppImageManager -c '
             test -x /app/bin/appimage-manager &&
             test -f /app/share/appimage-manager/appimage_manager/__main__.py &&
-            test -f /app/share/applications/org.mikosmart.AppImageManager.desktop
+            test -f /app/share/applications/org.mikosmart.AppImageManager.desktop &&
+            test -f /app/share/metainfo/org.mikosmart.AppImageManager.metainfo.xml
           '
 
-      - name: Smoke-test Flatpak GTK application
+      - name: Smoke-test exported Flatpak application
         shell: bash
         run: |
           set -euo pipefail
@@ -100,20 +133,9 @@ jobs:
           status=$?
           set -e
           if [[ "$status" -ne 124 ]]; then
-            echo "Flatpak-приложение не осталось запущенным в тестовой графической сессии (код $status)." >&2
+            echo "Экспортированное Flatpak-приложение не осталось запущенным в тестовой графической сессии (код $status)." >&2
             exit 1
           fi
-
-      - name: Verify Flatpak bundle
-        id: bundle
-        shell: bash
-        run: |
-          set -euo pipefail
-          bundle="dist/${{ steps.version.outputs.bundle_name }}"
-          test -s "$bundle"
-          file "$bundle"
-          sha256sum "$bundle" > "$bundle.sha256"
-          echo "bundle_path=$bundle" >> "$GITHUB_OUTPUT"
 
       - name: Upload Flatpak bundle
         uses: actions/upload-artifact@v4
