@@ -13,7 +13,7 @@ AppDir:
     id: org.mikosmart.AppImageManager
     name: AppImage Manager
     icon: org.mikosmart.AppImageManager
-    version: 0.1.0
+    version: 0.2.0
     exec: usr/bin/appimage-manager
     exec_args: $@
   apt:
@@ -25,6 +25,8 @@ AppDir:
       - python3-gi
       - gir1.2-gtk-4.0
       - gir1.2-adw-1
+      - gir1.2-gdkpixbuf-2.0
+      - libgdk-pixbuf-2.0-0
       - libgtk-4-1
       - libadwaita-1-0
       - squashfs-tools
