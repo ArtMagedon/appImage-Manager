@@ -127,18 +127,23 @@ class DesktopDocument:
 
 def exec_tokens(exec_value: str) -> list[str]:
     try:
-        return shlex.split(exec_value, posix=True)
+        # A literal percent is encoded as %% in the Desktop Entry Exec grammar.
+        return [token.replace("%%", "%") for token in shlex.split(exec_value, posix=True)]
     except ValueError:
         return []
 
 
 def desktop_exec_for_path(path: Path) -> str:
-    # Desktop Entry Exec uses double-quoted arguments, not shell-style single quotes.
+    """Return a fixed Exec command that launches only the selected AppImage."""
     raw = str(path)
-    if any(char.isspace() for char in raw) or '"' in raw or "\\" in raw:
-        raw = '"' + raw.replace("\\", "\\\\").replace('"', r'\"') + '"'
-    return raw + " %U"
-
+    escaped = (
+        raw.replace("%", "%%")
+        .replace("\\", "\\\\")
+        .replace(chr(34), "\\" + chr(34))
+        .replace(chr(96), "\\" + chr(96))
+        .replace("$", "\\$")
+    )
+    return chr(34) + escaped + chr(34)
 
 def desktop_slug(value: str) -> str:
     cleaned = "".join(ch.lower() if ch.isalnum() else "-" for ch in value.strip())
