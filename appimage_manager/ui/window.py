@@ -127,9 +127,9 @@ class MainWindow(Adw.ApplicationWindow):
             luminance = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255
             foreground = "#202020" if luminance > 0.62 else "#FFFFFF"
             definitions = (
-                f"@define-color accent_color {color};\\n"
-                f"@define-color accent_bg_color {color};\\n"
-                f"@define-color accent_fg_color {foreground};\\n"
+                f"@define-color accent_color {color};\n"
+                f"@define-color accent_bg_color {color};\n"
+                f"@define-color accent_fg_color {foreground};\n"
             ).encode("ascii")
         if self._css_provider:
             self._css_provider.load_from_data(definitions + CSS)
