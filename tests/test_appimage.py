@@ -90,7 +90,7 @@ class AppImageFileListingTests(unittest.TestCase):
                 subprocess.CompletedProcess(
                     args=["sample.AppImage", "--appimage-offset"],
                     returncode=0,
-                    stdout="4096\\n",
+                    stdout="4096\n",
                     stderr="",
                 ),
                 subprocess.CompletedProcess(
