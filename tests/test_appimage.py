@@ -97,11 +97,11 @@ class AppImageFileListingTests(unittest.TestCase):
                     args=["unsquashfs"],
                     returncode=0,
                     stdout=(
-                        "Parallel unsquashfs: Using 4 processors\\n"
-                        "squashfs-root\\n"
-                        "squashfs-root/./sample.desktop\\n"
-                        "squashfs-root/usr/share/metainfo/sample.metainfo.xml\\n"
-                        "squashfs-root/usr/share/applications\\n"
+                        "Parallel unsquashfs: Using 4 processors\n"
+                        "squashfs-root\n"
+                        "squashfs-root/./sample.desktop\n"
+                        "squashfs-root/usr/share/metainfo/sample.metainfo.xml\n"
+                        "squashfs-root/usr/share/applications\n"
                     ),
                     stderr="",
                 ),
