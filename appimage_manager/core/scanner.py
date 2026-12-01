@@ -76,7 +76,7 @@ class AppImageScanner:
                     if candidate.is_symlink() or not candidate.is_file() or candidate.stat().st_size < 4096:
                         continue
                     with candidate.open("rb") as stream:
-                        if stream.read(4) != b"\\x7fELF":
+                        if stream.read(4) != b"\x7fELF":
                             continue
                     found.append(candidate)
                 except OSError:
