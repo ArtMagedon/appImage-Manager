@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import copy
 import os
-import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .appimage import AppImageInspector, AppImageMetadata
 from .config import Settings
-from .desktop_entry import desktop_exec_for_path, parse_desktop_text
+from .desktop_entry import desktop_exec_for_path, exec_tokens, parse_desktop_text
 
 
 @dataclass
@@ -113,10 +112,7 @@ class AppImageScanner:
             except OSError:
                 pass
         exec_value = values.get("Exec", "")
-        try:
-            tokens = shlex.split(exec_value)
-        except ValueError:
-            tokens = []
+        tokens = exec_tokens(exec_value)
         for token in tokens:
             if token.startswith("/"):
                 try:
