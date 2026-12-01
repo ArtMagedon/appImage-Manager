@@ -36,9 +36,10 @@ class AppImageScanner:
         """Recursively find AppImage ELF files, excluding the managed storage folder."""
         excluded = Path(exclude_dir).expanduser().resolve()
         scan_root = Path(root).expanduser().resolve()
-        excluded_system = {
-            Path("/proc"), Path("/sys"), Path("/dev"), Path("/run"), Path("/tmp"),
-        }
+        excluded_system = (
+            {Path("/proc"), Path("/sys"), Path("/dev"), Path("/run"), Path("/tmp")}
+            if scan_root == Path("/") else set()
+        )
 
         def is_within(path: Path, parent: Path) -> bool:
             try:
