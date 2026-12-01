@@ -37,6 +37,7 @@ AppDir:
       - desktop-file-utils
     exclude: []
   runtime:
+    version: '${APPIMAGE_RUNTIME_VERSION}'
     arch: [x86_64]
     env:
       PYTHONPATH: '${APPDIR}/usr/lib/python3/dist-packages'
