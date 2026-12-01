@@ -179,7 +179,11 @@ jobs:
           echo "asset_path=dist/$asset" >> "$GITHUB_OUTPUT"
 
       - name: Generate AppImage checksum
-        run: sha256sum "${{ steps.asset.outputs.asset_path }}" > "${{ steps.asset.outputs.asset_path }}.sha256"
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset="${{ steps.asset.outputs.asset_path }}"
+          (cd "$(dirname "$asset")" && sha256sum "$(basename "$asset")" > "$(basename "$asset").sha256")
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
