@@ -176,11 +176,13 @@ class AppImageInspector:
             item = line.strip()
             if item.startswith("squashfs-root/"):
                 item = item[len("squashfs-root/"):]
-            elif item.startswith("./"):
+            if item.startswith("./"):
                 item = item[2:]
-            elif item == "squashfs-root":
+            if item in {"", ".", "/", "squashfs-root"}:
                 continue
-            if item and item not in {".", "/"} and not item.endswith("/"):
+            # The -l output also contains directory names and a progress header.
+            # Relevant metadata and icons are files with an extension.
+            if "." in Path(item).name and not item.endswith("/"):
                 found.append(item)
         return list(dict.fromkeys(found))
 
