@@ -1,0 +1,145 @@
+name: Build Debian Package
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-deb.yml"
+      - "appimage_manager/**"
+      - "data/**"
+      - "packaging/deb/**"
+      - "scripts/build-deb.sh"
+      - "pyproject.toml"
+      - "tests/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-deb-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-deb:
+    name: Build and verify .deb
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Require main branch
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "Сборка пакета разрешена только из ветки main." >&2
+            exit 1
+          fi
+
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            dbus-daemon dbus-x11 desktop-file-utils dpkg-dev \
+            gir1.2-adw-1 gir1.2-gdkpixbuf-2.0 gir1.2-gtk-4.0 \
+            python3-gi squashfs-tools xauth xvfb
+
+      - name: Compile Python files
+        run: /usr/bin/python3 -m compileall -q appimage_manager tests
+
+      - name: Run unit tests
+        env:
+          PYTHONPATH: .
+        run: /usr/bin/python3 -m unittest discover -s tests -v
+
+      - name: Validate desktop entry
+        run: desktop-file-validate data/org.mikosmart.AppImageManager.desktop
+
+      - name: Determine package version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          project_version="$(sed -nE 's/^version = "([^"]+)".*/\1/p' pyproject.toml | head -n1)"
+          if [[ -z "$project_version" ]]; then
+            echo "Не удалось определить version в pyproject.toml." >&2
+            exit 1
+          fi
+          short_sha="${GITHUB_SHA:0:12}"
+          deb_version="${project_version}+git.${short_sha}"
+          echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
+          echo "deb_version=$deb_version" >> "$GITHUB_OUTPUT"
+
+      - name: Build Debian package
+        env:
+          DEB_VERSION: ${{ steps.version.outputs.deb_version }}
+        run: ./scripts/build-deb.sh
+
+      - name: Inspect Debian package
+        id: package
+        shell: bash
+        env:
+          EXPECTED_VERSION: ${{ steps.version.outputs.deb_version }}
+        run: |
+          set -euo pipefail
+          mapfile -t packages < <(find dist -maxdepth 1 -type f -name '*.deb' -print)
+          if [[ "${#packages[@]}" -ne 1 ]]; then
+            echo "Ожидался ровно один .deb в dist/, найдено: ${#packages[@]}." >&2
+            exit 1
+          fi
+
+          package="${packages[0]}"
+          test -s "$package"
+          test "$(dpkg-deb --field "$package" Package)" = "appimage-manager"
+          test "$(dpkg-deb --field "$package" Version)" = "$EXPECTED_VERSION"
+          test "$(dpkg-deb --field "$package" Architecture)" = "all"
+          dpkg-deb --info "$package"
+          dpkg-deb --contents "$package"
+
+          extract_dir="$RUNNER_TEMP/deb-extracted"
+          mkdir -p "$extract_dir"
+          dpkg-deb --extract "$package" "$extract_dir"
+          test -x "$extract_dir/usr/bin/appimage-manager"
+          test -f "$extract_dir/usr/lib/python3/dist-packages/appimage_manager/__main__.py"
+          test -f "$extract_dir/usr/share/applications/org.mikosmart.AppImageManager.desktop"
+          test -f "$extract_dir/usr/share/icons/hicolor/scalable/apps/org.mikosmart.AppImageManager.svg"
+          test -f "$extract_dir/usr/share/metainfo/org.mikosmart.AppImageManager.metainfo.xml"
+
+          sha256sum "$package" > "$package.sha256"
+          echo "package_path=$package" >> "$GITHUB_OUTPUT"
+
+      - name: Install the built package
+        run: sudo apt-get install -y "$GITHUB_WORKSPACE/${{ steps.package.outputs.package_path }}"
+
+      - name: Verify installed package
+        run: |
+          set -euo pipefail
+          status="$(dpkg-query -W -f='${db:Status-Status}' appimage-manager)"
+          test "$status" = "installed"
+          command -v appimage-manager
+          test -x /usr/bin/appimage-manager
+
+      - name: Smoke-test installed GTK application
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +e
+          timeout --signal=TERM --kill-after=5s 12s \
+            dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 appimage-manager
+          status=$?
+          set -e
+          if [[ "$status" -ne 124 ]]; then
+            echo "Приложение не осталось запущенным в тестовой графической сессии (код $status)." >&2
+            exit 1
+          fi
+
+      - name: Upload Debian package
+        uses: actions/upload-artifact@v4
+        with:
+          name: AppImage-Manager-DEB-${{ steps.version.outputs.short_sha }}
+          path: |
+            ${{ steps.package.outputs.package_path }}
+            ${{ steps.package.outputs.package_path }}.sha256
+          if-no-files-found: error
+          retention-days: 30
