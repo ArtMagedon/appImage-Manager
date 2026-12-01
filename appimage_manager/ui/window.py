@@ -4,6 +4,7 @@ import copy
 import os
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 import gi
@@ -12,6 +13,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 
+from appimage_manager.core.appimage import AppImageMetadata
 from appimage_manager.core.config import Settings
 from appimage_manager.core.desktop_entry import DesktopDocument, desktop_exec_for_path
 from appimage_manager.core.manager import AppImageManager, FORM_FIELDS
@@ -236,6 +238,311 @@ class MainWindow(Adw.ApplicationWindow):
         page.append(self.overview_scroll)
         self.main_stack.add_named(page, "overview")
         self.main_stack.set_visible_child_name("overview")
+
+    def _open_add_dialog(self) -> None:
+        dialog = Gtk.Dialog()
+        dialog.set_title(self.t("add_app_title"))
+        dialog.set_transient_for(self)
+        dialog.set_modal(True)
+        dialog.add_button(self.t("cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(self.t("download_and_configure"), Gtk.ResponseType.ACCEPT)
+        dialog.set_default_response(Gtk.ResponseType.ACCEPT)
+
+        content = dialog.get_content_area()
+        content.set_spacing(12)
+        content.set_margin_start(20)
+        content.set_margin_end(20)
+        content.set_margin_top(18)
+        content.set_margin_bottom(18)
+        description = Gtk.Label(label=self.t("add_app_description"))
+        description.set_xalign(0)
+        description.set_wrap(True)
+        content.append(description)
+        url_entry = Gtk.Entry()
+        url_entry.set_placeholder_text("https://example.com/application.AppImage")
+        url_entry.set_input_purpose(Gtk.InputPurpose.URL)
+        url_entry.set_activates_default(True)
+        content.append(url_entry)
+        important = Gtk.Label(label=self.t("important_move_notice"))
+        important.set_xalign(0)
+        important.set_wrap(True)
+        important.add_css_class("dim-label")
+        content.append(important)
+        choose = Gtk.Button(label=self.t("choose_appimage_file"))
+        choose.set_halign(Gtk.Align.START)
+        choose.connect("clicked", lambda *_: self._choose_appimage_for_import(dialog))
+        content.append(choose)
+        dialog.connect("response", self._on_add_app_response, url_entry)
+        dialog.present()
+
+    def _on_add_app_response(self, dialog: Gtk.Dialog, response: int, url_entry: Gtk.Entry) -> None:
+        url = url_entry.get_text().strip()
+        dialog.destroy()
+        if response == Gtk.ResponseType.ACCEPT:
+            if not url:
+                self.toast(self.t("appimage_url_required"))
+                return
+            self._start_appimage_import(url=url)
+
+    def _choose_appimage_for_import(self, add_dialog: Gtk.Dialog) -> None:
+        add_dialog.destroy()
+        chooser = Gtk.FileChooserNative.new(
+            self.t("choose_appimage_file"), self, Gtk.FileChooserAction.OPEN,
+            self.t("choose_appimage_file"), self.t("cancel"),
+        )
+        file_filter = Gtk.FileFilter()
+        file_filter.set_name("AppImage")
+        file_filter.add_pattern("*.AppImage")
+        file_filter.add_pattern("*.appimage")
+        chooser.add_filter(file_filter)
+        chooser.connect("response", self._on_appimage_file_chosen)
+        chooser.show()
+
+    def _on_appimage_file_chosen(self, chooser: Gtk.FileChooserNative, response: int) -> None:
+        source = None
+        if response == Gtk.ResponseType.ACCEPT:
+            selected = chooser.get_file()
+            if selected and selected.get_path():
+                source = Path(selected.get_path())
+        chooser.destroy()
+        if source:
+            self._start_appimage_import(source=source)
+
+    def _start_appimage_import(self, source: Path | None = None, url: str | None = None) -> None:
+        if self._task_progress_window:
+            return
+        self._show_task_progress(
+            self.t("moving_appimage"),
+            self.t("preparing_import"),
+        )
+
+        def report(fraction: float, message: str) -> None:
+            GLib.idle_add(self._update_task_progress, fraction, message)
+
+        def worker() -> None:
+            destination: Path | None = None
+            record: AppRecord | None = None
+            error: str | None = None
+            try:
+                transfer = AppImageTransfer(self.settings.appimage_dir)
+                if url:
+                    destination = transfer.download(url, progress=report)
+                elif source:
+                    destination = transfer.import_file(source, progress=report)
+                else:
+                    raise ValueError(self.t("select_appimage_first"))
+                try:
+                    metadata = self.scanner.inspector.inspect(destination)
+                except Exception as exc:
+                    metadata = AppImageMetadata(
+                        path=destination,
+                        name=destination.stem,
+                        size_bytes=destination.stat().st_size,
+                        executable=os.access(destination, os.X_OK),
+                        inspection_note=str(exc),
+                    )
+                record = AppRecord(path=destination, metadata=metadata, status="unlinked")
+            except Exception as exc:
+                error = str(exc)
+            GLib.idle_add(self._finish_appimage_import, destination, record, error)
+
+        threading.Thread(target=worker, name="appimage-import", daemon=True).start()
+
+    def _finish_appimage_import(
+        self,
+        destination: Path | None,
+        record: AppRecord | None,
+        error: str | None,
+    ) -> bool:
+        self._hide_task_progress()
+        if error or not destination or not record:
+            self.toast(f"{self.t('import_failed')}: {self._localize_error(error or self.t('unknown_error'))}")
+            return GLib.SOURCE_REMOVE
+        self.show_overview()
+        self.refresh_records()
+        self.toast(f"{self.t('import_moved')}: {destination}")
+        self.open_editor(record)
+        return GLib.SOURCE_REMOVE
+
+    def _show_task_progress(self, title: str, message: str) -> None:
+        window = Gtk.Window(title=title)
+        window.set_transient_for(self)
+        window.set_modal(True)
+        window.set_deletable(False)
+        window.set_resizable(False)
+        window.set_default_size(460, 140)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        content.set_margin_start(24)
+        content.set_margin_end(24)
+        content.set_margin_top(22)
+        content.set_margin_bottom(22)
+        label = Gtk.Label(label=message)
+        label.set_xalign(0)
+        label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        progress = Gtk.ProgressBar()
+        progress.set_show_text(True)
+        progress.set_pulse_step(0.035)
+        content.append(label)
+        content.append(progress)
+        window.set_child(content)
+        self._task_progress_window = window
+        self._task_progress_label = label
+        self._task_progress_bar = progress
+        self._task_pulse_timeout = GLib.timeout_add(100, self._pulse_task_progress)
+        window.present()
+
+    def _pulse_task_progress(self) -> bool:
+        if not self._task_progress_bar:
+            self._task_pulse_timeout = 0
+            return GLib.SOURCE_REMOVE
+        self._task_progress_bar.pulse()
+        return GLib.SOURCE_CONTINUE
+
+    def _update_task_progress(self, fraction: float, message: str) -> bool:
+        if self._task_progress_bar and fraction > 0:
+            self._task_progress_bar.set_fraction(min(1.0, fraction))
+            self._task_progress_bar.set_text(f"{int(min(1.0, fraction) * 100)}%")
+        if self._task_progress_label:
+            kind, _, detail = message.partition(":")
+            if kind == "move":
+                title = self.t("moving_file")
+            elif kind == "download":
+                title = self.t("downloading_appimage")
+            elif kind == "scan":
+                title = self.t("scanning_location")
+            else:
+                title = self.t("preparing_import")
+            self._task_progress_label.set_text(f"{title}: {detail}" if detail else title)
+        return GLib.SOURCE_REMOVE
+
+    def _hide_task_progress(self) -> None:
+        if self._task_pulse_timeout:
+            GLib.source_remove(self._task_pulse_timeout)
+            self._task_pulse_timeout = 0
+        if self._task_progress_window:
+            self._task_progress_window.destroy()
+        self._task_progress_window = None
+        self._task_progress_label = None
+        self._task_progress_bar = None
+
+    def show_scanner(self) -> None:
+        self._settings_return_to = "overview"
+        self.header_title.set_text(self.t("scanner_title"))
+        self.header_view_button.set_visible(False)
+        self.header_scan_button.set_visible(False)
+        self.add_button.set_visible(False)
+        old = self.main_stack.get_child_by_name("scanner")
+        if old:
+            self.main_stack.remove(old)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        page.set_margin_start(26)
+        page.set_margin_end(26)
+        page.set_margin_top(20)
+        page.set_margin_bottom(24)
+        back = Gtk.Button(label=self.t("back"))
+        back.set_icon_name("go-previous-symbolic")
+        back.set_halign(Gtk.Align.START)
+        back.connect("clicked", lambda *_: self.show_overview())
+        page.append(back)
+        description = Gtk.Label(label=self.t("scanner_description").format(folder=self.settings.appimage_dir))
+        description.set_xalign(0)
+        description.set_wrap(True)
+        description.add_css_class("dim-label")
+        page.append(description)
+        scan_button = Gtk.Button(label=self.t("start_scan"))
+        scan_button.set_icon_name("system-search-symbolic")
+        scan_button.add_css_class("suggested-action")
+        scan_button.set_halign(Gtk.Align.START)
+        scan_button.connect("clicked", self._start_full_scan)
+        page.append(scan_button)
+        self._scanner_status = Gtk.Label(label="")
+        self._scanner_status.set_xalign(0)
+        page.append(self._scanner_status)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_vexpand(True)
+        self._scanner_results_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+        scroll.set_child(self._scanner_results_box)
+        page.append(scroll)
+        self.main_stack.add_named(page, "scanner")
+        self.main_stack.set_visible_child_name("scanner")
+
+    def _start_full_scan(self, *_args) -> None:
+        if self._full_scan_active:
+            return
+        self._full_scan_active = True
+        self._scanner_paths = []
+        self._show_task_progress(self.t("scanner_title"), self.t("scan_in_progress"))
+        last_update = 0.0
+
+        def report(directory: str) -> None:
+            nonlocal last_update
+            now = time.monotonic()
+            if now - last_update >= 0.35:
+                last_update = now
+                GLib.idle_add(self._update_task_progress, 0.0, f"scan:{directory}")
+
+        def worker() -> None:
+            error = None
+            paths: list[Path] = []
+            try:
+                paths = self.scanner.discover_appimages(
+                    exclude_dir=self.settings.appimage_dir,
+                    root="/",
+                    progress=report,
+                )
+            except Exception as exc:
+                error = str(exc)
+            GLib.idle_add(self._finish_full_scan, paths, error)
+
+        threading.Thread(target=worker, name="appimage-full-scan", daemon=True).start()
+
+    def _finish_full_scan(self, paths: list[Path], error: str | None) -> bool:
+        self._full_scan_active = False
+        self._hide_task_progress()
+        if error:
+            if self._scanner_status:
+                self._scanner_status.set_text(f"{self.t('scan_failed')}: {self._localize_error(error)}")
+            return GLib.SOURCE_REMOVE
+        self._scanner_paths = paths
+        self._render_scanner_results()
+        if self._scanner_status:
+            self._scanner_status.set_text(
+                self.t("scan_results").format(count=len(paths))
+                if paths else self.t("scan_no_results")
+            )
+        return GLib.SOURCE_REMOVE
+
+    def _render_scanner_results(self) -> None:
+        if not self._scanner_results_box:
+            return
+        while child := self._scanner_results_box.get_first_child():
+            self._scanner_results_box.remove(child)
+        for path in self._scanner_paths:
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            row.add_css_class("form-section")
+            icon = Gtk.Image.new_from_icon_name("application-x-executable-symbolic")
+            icon.set_pixel_size(36)
+            row.append(icon)
+            info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            info.set_hexpand(True)
+            title = Gtk.Label(label=path.name)
+            title.set_xalign(0)
+            title.add_css_class("heading")
+            title.set_ellipsize(Pango.EllipsizeMode.END)
+            location = Gtk.Label(label=str(path))
+            location.set_xalign(0)
+            location.set_wrap(True)
+            location.add_css_class("path-label")
+            info.append(title)
+            info.append(location)
+            row.append(info)
+            add = Gtk.Button(label=self.t("move_and_configure"))
+            add.add_css_class("suggested-action")
+            add.set_valign(Gtk.Align.CENTER)
+            add.connect("clicked", lambda *_args, source=path: self._start_appimage_import(source=source))
+            row.append(add)
+            self._scanner_results_box.append(row)
 
     def refresh_records(self, *_args) -> bool:
         if self._scan_in_progress:
