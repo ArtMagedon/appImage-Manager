@@ -68,10 +68,12 @@ jobs:
         run: |
           set -euo pipefail
           appdir="$RUNNER_TEMP/appimage-inspect/squashfs-root"
+          launcher="$RUNNER_TEMP/direct-appimage-launcher.sh"
+          cat > "$launcher" <<'SCRIPT'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          appdir="$1"
           export ORIGIN="$appdir"
-
-          # AppRun.env references optional host variables such as XDG_DATA_DIRS.
-          # Treat missing host values as empty while expanding its assignments.
           set +u
           while IFS= read -r line; do
             [[ -z "$line" || "$line" == \#* ]] && continue
@@ -86,46 +88,28 @@ jobs:
           done < "$appdir/AppRun.env"
           set -u
 
-          system_glibc="$(getconf GNU_LIBC_VERSION | awk '{print $2}')"
-          lowest_glibc="$(printf '%s\\n%s\\n' "$system_glibc" "$APPDIR_LIBC_VERSION" | sort -V | head -n1)"
+          system_glibc="$(/usr/bin/getconf GNU_LIBC_VERSION | /usr/bin/awk '{print $2}')"
+          lowest_glibc="$(printf '%s\n%s\n' "$system_glibc" "$APPDIR_LIBC_VERSION" | /usr/bin/sort -V | /usr/bin/head -n1)"
           if [[ "$lowest_glibc" == "$APPDIR_LIBC_VERSION" && "$system_glibc" != "$APPDIR_LIBC_VERSION" ]]; then
             runtime_dir="$appdir/runtime/default"
-            export LD_LIBRARY_PATH="$APPDIR_LIBRARY_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            app_ld_library_path="$APPDIR_LIBRARY_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           else
             runtime_dir="$appdir/runtime/compat"
-            export LD_LIBRARY_PATH="$APPDIR_LIBRARY_PATH:$APPDIR_LIBC_LIBRARY_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            app_ld_library_path="$APPDIR_LIBRARY_PATH:$APPDIR_LIBC_LIBRARY_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           fi
 
           unset LD_PRELOAD
           cd "$runtime_dir"
+          export LD_LIBRARY_PATH="$app_ld_library_path"
+          exec "$appdir/usr/bin/python3.12" -m appimage_manager
+          SCRIPT
+          chmod 0755 "$launcher"
 
-          echo "--- ldd python3.12 ---"
-          ldd "$appdir/usr/bin/python3.12" || true
-          echo "--- loader files ---"
-          ls -l "$appdir/runtime/compat/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2" \
-            "$appdir/runtime/compat/lib64/ld-linux-x86-64.so.2"
-
-          log="$RUNNER_TEMP/python-gdb.log"
           set +e
           timeout --signal=TERM --kill-after=5s 15s \
-            dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 \
-            gdb --quiet --batch \
-              -ex "set pagination off" \
-              -ex run \
-              -ex "info sharedlibrary" \
-              -ex "info proc mappings" \
-              -ex "info symbol $pc" \
-              -ex "x/12i $pc" \
-              -ex "thread apply all bt full" \
-              --args "$appdir/usr/bin/python3.12" -m appimage_manager >"$log" 2>&1
+            dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 "$launcher" "$appdir"
           status=$?
           set -e
-
-          cat "$log"
-          if grep -q "Program received signal SIGSEGV" "$log"; then
-            echo "Упакованный Python завершился с SIGSEGV." >&2
-            exit 1
-          fi
           if [[ "$status" -ne 124 ]]; then
             echo "Python/GTK не остался запущенным: код $status." >&2
             exit 1
