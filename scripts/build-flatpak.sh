@@ -43,6 +43,7 @@ echo "Branch: $BRANCH"
 # then build, export and install the app in the runner's user installation.
 flatpak-builder \
   --force-clean \
+  --default-branch="$BRANCH" \
   --user \
   --install-deps-from="$REMOTE" \
   --repo="$REPO" \
