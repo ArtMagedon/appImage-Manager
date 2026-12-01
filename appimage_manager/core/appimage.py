@@ -97,8 +97,6 @@ class AppImageInspector:
             try:
                 xml_bytes = self._read_file(path, appstream_path)
                 self._apply_appstream(metadata, xml_bytes)
-                if metadata.version != UNKNOWN_VERSION:
-                    break
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ET.ParseError):
                 continue
 
