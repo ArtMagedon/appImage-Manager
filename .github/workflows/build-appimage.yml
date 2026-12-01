@@ -2,6 +2,18 @@ name: Build and Release AppImage
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish a standalone AppImage-only Release
+        required: false
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      publish_release:
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -166,15 +178,21 @@ jobs:
           echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
           echo "asset_path=dist/$asset" >> "$GITHUB_OUTPUT"
 
+      - name: Generate AppImage checksum
+        run: sha256sum "${{ steps.asset.outputs.asset_path }}" > "${{ steps.asset.outputs.asset_path }}.sha256"
+
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: AppImage-Manager-${{ steps.asset.outputs.short_sha }}
-          path: ${{ steps.asset.outputs.asset_path }}
+          path: |
+            ${{ steps.asset.outputs.asset_path }}
+            ${{ steps.asset.outputs.asset_path }}.sha256
           if-no-files-found: error
           retention-days: 14
 
       - name: Publish GitHub Release
+        if: ${{ inputs.publish_release }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -201,7 +219,7 @@ jobs:
             printf 'Проверки и тесты успешно завершились перед публикацией.\n'
           } > "$RUNNER_TEMP/release-notes.md"
 
-          gh release create "$tag" "$asset" \
+          gh release create "$tag" "$asset" "$asset.sha256" \
             --title "AppImage Manager $short_sha" \
             --target "$GITHUB_SHA" \
             --notes-file "$RUNNER_TEMP/release-notes.md"
