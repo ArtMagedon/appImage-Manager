@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .appimage import AppImageInspector, AppImageMetadata
 from .config import Settings
-from .desktop_entry import desktop_exec_for_path, exec_tokens, parse_desktop_text
+from .desktop_entry import exec_tokens, parse_desktop_text
 
 
 @dataclass
