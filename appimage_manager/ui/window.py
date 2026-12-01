@@ -96,6 +96,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._editor_content: Gtk.Box | None = None
         self._editor_scroller: Gtk.ScrolledWindow | None = None
         self._section_widgets: dict[str, Gtk.Widget] = {}
+        self._appimage_info_labels: dict[str, Gtk.Label] = {}
         self._settings_widgets: dict[str, Gtk.Widget] = {}
         self._settings_return_to = "overview"
         self._switches: dict[str, Gtk.Switch] = {}
@@ -300,6 +301,143 @@ class MainWindow(Adw.ApplicationWindow):
         chooser.add_filter(file_filter)
         chooser.connect("response", self._on_appimage_file_chosen)
         chooser.show()
+
+    def _choose_appimage_for_replacement(self) -> None:
+        if not self.current_record:
+            return
+        chooser = Gtk.FileChooserNative.new(
+            self.t("replace_appimage"), self, Gtk.FileChooserAction.OPEN,
+            self.t("choose_appimage_file"), self.t("cancel"),
+        )
+        file_filter = Gtk.FileFilter()
+        file_filter.set_name("AppImage")
+        file_filter.add_pattern("*.AppImage")
+        file_filter.add_pattern("*.appimage")
+        chooser.add_filter(file_filter)
+        chooser.connect("response", self._on_replacement_file_chosen)
+        chooser.show()
+
+    def _on_replacement_file_chosen(self, chooser: Gtk.FileChooserNative, response: int) -> None:
+        source = None
+        if response == Gtk.ResponseType.ACCEPT:
+            selected = chooser.get_file()
+            if selected and selected.get_path():
+                source = Path(selected.get_path())
+        chooser.destroy()
+        if source:
+            self._confirm_appimage_replacement(source)
+
+    def _confirm_appimage_replacement(self, source: Path) -> None:
+        record = self.current_record
+        if not record:
+            return
+        dialog = Gtk.Dialog()
+        dialog.set_title(self.t("replace_appimage"))
+        dialog.set_transient_for(self)
+        dialog.set_modal(True)
+        dialog.add_button(self.t("cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(self.t("replace"), Gtk.ResponseType.ACCEPT)
+        confirm_button = dialog.get_widget_for_response(Gtk.ResponseType.ACCEPT)
+        if confirm_button:
+            confirm_button.add_css_class("destructive-action")
+        content = dialog.get_content_area()
+        content.set_spacing(10)
+        content.set_margin_start(20)
+        content.set_margin_end(20)
+        content.set_margin_top(18)
+        content.set_margin_bottom(18)
+        warning = Gtk.Label(
+            label=self.t("replace_appimage_confirmation").format(
+                current=record.path.name,
+                source=source.name,
+            )
+        )
+        warning.set_xalign(0)
+        warning.set_wrap(True)
+        content.append(warning)
+
+        def on_response(dlg: Gtk.Dialog, response: int) -> None:
+            dlg.destroy()
+            if response == Gtk.ResponseType.ACCEPT:
+                self._start_appimage_replacement(source, record)
+
+        dialog.connect("response", on_response)
+        dialog.present()
+
+    def _start_appimage_replacement(self, source: Path, record: AppRecord) -> None:
+        if self._task_progress_window:
+            return
+        target = record.path
+        self._show_task_progress(
+            self.t("replace_appimage"),
+            self.t("replace_starting"),
+        )
+
+        def report(fraction: float, message: str) -> None:
+            GLib.idle_add(self._update_task_progress, fraction, message)
+
+        def worker() -> None:
+            metadata: AppImageMetadata | None = None
+            error: str | None = None
+            try:
+                AppImageTransfer(self.settings.appimage_dir).replace_file(
+                    source, target, progress=report
+                )
+                self.scanner.invalidate(target)
+                try:
+                    metadata = self.scanner.inspector.inspect(target)
+                except Exception as exc:
+                    metadata = AppImageMetadata(
+                        path=target,
+                        name=record.metadata.name,
+                        version=record.metadata.version,
+                        size_bytes=target.stat().st_size,
+                        executable=os.access(target, os.X_OK),
+                        inspection_note=str(exc),
+                    )
+                metadata.path = target
+                metadata.executable = os.access(target, os.X_OK)
+                # A linked desktop entry remains the source of the visible app name
+                # and user-maintained descriptive fields.
+                if record.desktop_path:
+                    metadata.name = record.desktop_values.get("Name") or record.metadata.name or metadata.name
+                    metadata.comment = record.desktop_values.get("Comment") or record.metadata.comment or metadata.comment
+                    metadata.categories = record.desktop_values.get("Categories") or record.metadata.categories or metadata.categories
+            except Exception as exc:
+                error = str(exc)
+            GLib.idle_add(self._finish_appimage_replacement, record, metadata, error)
+
+        threading.Thread(target=worker, name="appimage-replace", daemon=True).start()
+
+    def _finish_appimage_replacement(
+        self,
+        record: AppRecord,
+        metadata: AppImageMetadata | None,
+        error: str | None,
+    ) -> bool:
+        self._hide_task_progress()
+        if error or metadata is None:
+            self.toast(
+                f"{self.t('replace_failed')}: "
+                f"{self._localize_error(error or self.t('unknown_error'))}"
+            )
+            return GLib.SOURCE_REMOVE
+
+        self.scanner.invalidate(record.path)
+        record.metadata = metadata
+        if self.current_record is record:
+            values = {
+                "version": self._display_version(metadata.version),
+                "size": self._format_size(metadata.size_bytes),
+                "permissions": self.t("yes") if metadata.executable else self.t("no"),
+            }
+            for key, value in values.items():
+                label = self._appimage_info_labels.get(key)
+                if label:
+                    label.set_text(value)
+        self._render_groups()
+        self.toast(self.t("replace_completed"))
+        return GLib.SOURCE_REMOVE
 
     def _on_appimage_file_chosen(self, chooser: Gtk.FileChooserNative, response: int) -> None:
         source = None
@@ -893,12 +1031,33 @@ class MainWindow(Adw.ApplicationWindow):
         values, _ = document.values()
 
         info_section = self._section(self.t("file_info"))
-        info_section.append(self._info_row(self.t("image_file"), str(self.current_record.path)))
-        info_section.append(self._info_row(self.t("desktop_file"), str(self.current_record.desktop_path) if self.current_record.desktop_path else "—"))
-        info_section.append(self._info_row(self.t("version"), self._display_version(self.current_record.metadata.version), readonly=True))
-        size_text = self._format_size(self.current_record.metadata.size_bytes)
-        info_section.append(self._info_row(self.t("size"), size_text, readonly=True))
-        info_section.append(self._info_row(self.t("permissions"), self.t("yes") if self.current_record.metadata.executable else self.t("no"), readonly=True))
+        self._appimage_info_labels = {}
+
+        def add_appimage_info(key: str, title: str, value: str) -> None:
+            row = self._info_row(title, value, readonly=True)
+            value_label = row.get_last_child()
+            if isinstance(value_label, Gtk.Label):
+                self._appimage_info_labels[key] = value_label
+            info_section.append(row)
+
+        add_appimage_info("image_path", self.t("image_file"), str(self.current_record.path))
+        add_appimage_info("desktop_path", self.t("desktop_file"), str(self.current_record.desktop_path) if self.current_record.desktop_path else "—")
+        add_appimage_info("version", self.t("version"), self._display_version(self.current_record.metadata.version))
+        add_appimage_info("size", self.t("size"), self._format_size(self.current_record.metadata.size_bytes))
+        add_appimage_info(
+            "permissions",
+            self.t("permissions"),
+            self.t("yes") if self.current_record.metadata.executable else self.t("no"),
+        )
+        replace_help = Gtk.Label(label=self.t("replace_appimage_help"))
+        replace_help.set_xalign(0)
+        replace_help.set_wrap(True)
+        replace_help.add_css_class("dim-label")
+        info_section.append(replace_help)
+        replace_button = Gtk.Button(label=self.t("replace_appimage"))
+        replace_button.set_halign(Gtk.Align.START)
+        replace_button.connect("clicked", lambda *_: self._choose_appimage_for_replacement())
+        info_section.append(replace_button)
         if self.current_record.metadata.inspection_note:
             note = Gtk.Label(label=self._localize_error(self.current_record.metadata.inspection_note))
             note.set_xalign(0)
