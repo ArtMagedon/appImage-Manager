@@ -17,6 +17,7 @@ from appimage_manager.core.desktop_entry import DesktopDocument, desktop_exec_fo
 from appimage_manager.core.manager import AppImageManager, FORM_FIELDS
 from appimage_manager.core.migration import MigrationSummary, StorageMigrator
 from appimage_manager.core.scanner import AppImageScanner, AppRecord
+from appimage_manager.core.transfer import AppImageTransfer
 from appimage_manager.i18n import language_for, translator
 
 
@@ -47,6 +48,13 @@ CSS = b"""
 .path-label { color: alpha(@theme_fg_color, 0.68); font-size: 0.86em; }
 .validation-error { color: @error_color; }
 .validation-ok { color: @success_color; }
+.add-fab {
+  min-width: 62px;
+  min-height: 62px;
+  border-radius: 999px;
+  padding: 0;
+  box-shadow: 0 5px 16px alpha(black, 0.24);
+}
 button.suggested-action {
   background-color: @accent_bg_color;
   color: @accent_fg_color;
@@ -94,6 +102,14 @@ class MainWindow(Adw.ApplicationWindow):
         self._migration_progress: Gtk.ProgressBar | None = None
         self._migration_pulse_timeout = 0
         self._css_provider: Gtk.CssProvider | None = None
+        self._task_progress_window: Gtk.Window | None = None
+        self._task_progress_label: Gtk.Label | None = None
+        self._task_progress_bar: Gtk.ProgressBar | None = None
+        self._task_pulse_timeout = 0
+        self._full_scan_active = False
+        self._scanner_results_box: Gtk.Box | None = None
+        self._scanner_status: Gtk.Label | None = None
+        self._scanner_paths: list[Path] = []
 
         self.set_default_size(1200, 820)
         self.set_size_request(760, 560)
@@ -160,7 +176,23 @@ class MainWindow(Adw.ApplicationWindow):
         self.main_stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
         self.main_stack.set_transition_duration(240)
         self.toolbar_view.set_content(self.main_stack)
-        self.toast_overlay.set_child(self.toolbar_view)
+        overlay = Gtk.Overlay()
+        overlay.set_child(self.toolbar_view)
+        self.add_button = Gtk.Button.new_from_icon_name("list-add-symbolic")
+        self.add_button.add_css_class("suggested-action")
+        self.add_button.add_css_class("add-fab")
+        self.add_button.set_tooltip_text(self.t("add_app"))
+        self.add_button.set_halign(Gtk.Align.END)
+        self.add_button.set_valign(Gtk.Align.END)
+        self.add_button.set_margin_end(28)
+        self.add_button.set_margin_bottom(28)
+        self.add_button.connect("clicked", lambda *_: self._open_add_dialog())
+        overlay.add_overlay(self.add_button)
+        self.header_scan_button = Gtk.Button.new_from_icon_name("system-search-symbolic")
+        self.header_scan_button.set_tooltip_text(self.t("scanner_button"))
+        self.header_scan_button.connect("clicked", lambda *_: self.show_scanner())
+        self.header_bar.pack_end(self.header_scan_button)
+        self.toast_overlay.set_child(overlay)
         self.set_content(self.toast_overlay)
 
     def t(self, key: str) -> str:
@@ -452,6 +484,8 @@ class MainWindow(Adw.ApplicationWindow):
         self._build_editor()
         self.header_title.set_text(record.metadata.name or record.path.name)
         self.header_view_button.set_visible(False)
+        self.header_scan_button.set_visible(False)
+        self.add_button.set_visible(False)
         self.main_stack.set_visible_child_name("editor")
 
     def _build_editor(self) -> None:
@@ -959,6 +993,8 @@ class MainWindow(Adw.ApplicationWindow):
     def show_overview(self) -> None:
         self.header_title.set_text(self.t("overview"))
         self.header_view_button.set_visible(True)
+        self.header_scan_button.set_visible(True)
+        self.add_button.set_visible(True)
         self.main_stack.set_visible_child_name("overview")
         self.current_record = None
         self._connect_monitors()
@@ -968,6 +1004,8 @@ class MainWindow(Adw.ApplicationWindow):
         self._build_settings()
         self.header_title.set_text(self.t("settings"))
         self.header_view_button.set_visible(False)
+        self.header_scan_button.set_visible(False)
+        self.add_button.set_visible(False)
         self.main_stack.set_visible_child_name("settings")
 
     def _build_settings(self) -> None:
