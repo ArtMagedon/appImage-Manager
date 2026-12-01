@@ -105,5 +105,28 @@ class ManagerTests(unittest.TestCase):
             self.assertIn("Exec=", target.read_text(encoding="utf-8"))
 
 
+    def test_load_document_replaces_embedded_exec_with_appimage_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "DeckCraft.AppImage"
+            image.write_bytes(b"fixture")
+            record = AppRecord(
+                path=image,
+                metadata=AppImageMetadata(
+                    path=image,
+                    name="DeckCraft",
+                    internal_desktop={
+                        "Name": "DeckCraft",
+                        "Exec": "deckcraft %F",
+                        "Type": "Application",
+                    },
+                ),
+                status="unlinked",
+            )
+            document = AppImageManager(Settings.defaults()).load_document(record)
+            values, errors = document.values()
+            self.assertEqual(errors, [])
+            self.assertEqual(values["Exec"], f'"{image.resolve()}"')
+
+
 if __name__ == "__main__":
     unittest.main()
