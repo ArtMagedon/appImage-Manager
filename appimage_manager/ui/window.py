@@ -561,6 +561,8 @@ class MainWindow(Adw.ApplicationWindow):
                 title = self.t("moving_file")
             elif kind == "download":
                 title = self.t("downloading_appimage")
+            elif kind == "replace":
+                title = self.t("replacing_appimage")
             elif kind == "scan":
                 title = self.t("scanning_location")
             else:
