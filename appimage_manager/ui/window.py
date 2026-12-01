@@ -1290,6 +1290,9 @@ class MainWindow(Adw.ApplicationWindow):
         dialog.add_button(self.t("cancel"), Gtk.ResponseType.CANCEL)
         dialog.add_button(self.t("delete_trash"), Gtk.ResponseType.ACCEPT)
         dialog.add_button(self.t("delete_forever"), Gtk.ResponseType.REJECT)
+        permanent_button = dialog.get_widget_for_response(Gtk.ResponseType.REJECT)
+        if permanent_button:
+            permanent_button.add_css_class("destructive-action")
         content = dialog.get_content_area()
         content.set_spacing(10)
         content.set_margin_start(20)
@@ -1320,6 +1323,9 @@ class MainWindow(Adw.ApplicationWindow):
         dialog.set_modal(True)
         dialog.add_button(self.t("cancel"), Gtk.ResponseType.CANCEL)
         dialog.add_button(self.t("confirm_delete_forever"), Gtk.ResponseType.ACCEPT)
+        confirm_button = dialog.get_widget_for_response(Gtk.ResponseType.ACCEPT)
+        if confirm_button:
+            confirm_button.add_css_class("destructive-action")
         content = dialog.get_content_area()
         content.set_spacing(10)
         content.set_margin_start(20)
@@ -1836,6 +1842,12 @@ class MainWindow(Adw.ApplicationWindow):
             "Сервер вернул HTTP ": "The server returned HTTP ",
             "Не удалось загрузить изображение: ": "Could not download image: ",
             "Истекло время ожидания загрузки изображения": "Image download timed out",
+            "Укажите полный HTTP- или HTTPS-адрес AppImage": "Enter a full HTTP or HTTPS AppImage URL",
+            "Файл не является ELF AppImage:": "File is not an ELF AppImage:",
+            "Файл слишком мал для AppImage:": "File is too small to be an AppImage:",
+            "Размер AppImage превышает допустимые 4 ГБ": "AppImage exceeds the 4 GB limit",
+            "Сначала выберите AppImage": "Select an AppImage first",
+            "Не удалось переместить в корзину:": "Could not move to Trash:",
             "Сервер перенаправил запрос на неподдерживаемый адрес": "The server redirected to an unsupported address",
             "Сервер вернул файл, который не удалось распознать как изображение": "The server returned a file that is not a supported image",
             "Не удалось загрузить GdkPixbuf для обработки изображения": "Could not load GdkPixbuf to process the image",
