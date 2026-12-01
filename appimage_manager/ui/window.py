@@ -201,11 +201,24 @@ class MainWindow(Adw.ApplicationWindow):
         self.toast_overlay.set_child(overlay)
         self.set_content(self.toast_overlay)
 
+        key_controller = Gtk.EventControllerKey.new()
+        key_controller.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        key_controller.connect("key-pressed", self._on_key_pressed)
+        self.add_controller(key_controller)
+
     def t(self, key: str) -> str:
         return self.tr(key)
 
     def toast(self, message: str) -> None:
         self.toast_overlay.add_toast(Adw.Toast.new(message))
+
+    def _on_key_pressed(self, _controller, keyval: int, _keycode: int, _state) -> bool:
+        if keyval != Gdk.KEY_Escape:
+            return False
+        if self.main_stack.get_visible_child_name() == "overview":
+            return False
+        self.show_overview()
+        return True
 
     def _build_overview(self) -> None:
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
