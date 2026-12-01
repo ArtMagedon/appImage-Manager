@@ -42,6 +42,7 @@ jobs:
 
           appdir="$extract_dir/squashfs-root"
           test -x "$appdir/AppRun"
+          test "$(head -n1 "$appdir/AppRun")" = '#!/bin/sh'
           test -x "$appdir/usr/bin/python3"
           test -x "$appdir/usr/bin/appimage-manager"
           test -d "$appdir/usr/lib/python3/dist-packages/appimage_manager"
@@ -119,33 +120,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          command -v timeout
-          command -v dbus-run-session
-          command -v xvfb-run
           appdir="$RUNNER_TEMP/appimage-inspect/squashfs-root"
-          log="$RUNNER_TEMP/apprun-gdb.log"
-
           set +e
-          timeout --signal=TERM --kill-after=5s 10s \
-            dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 \
-            gdb --quiet --batch \
-              -ex "set pagination off" \
-              -ex run \
-              -ex "thread apply all bt full" \
-              --args "$appdir/AppRun" >"$log" 2>&1
+          timeout --signal=TERM --kill-after=5s 15s \
+            dbus-run-session -- xvfb-run -a env GDK_BACKEND=x11 "$appdir/AppRun"
           status=$?
           set -e
-
-          cat "$log"
-          if grep -q "Program received signal SIGSEGV" "$log"; then
-            echo "AppRun завершился с SIGSEGV." >&2
-            exit 1
-          fi
           if [[ "$status" -ne 124 ]]; then
-            echo "AppRun завершился до истечения smoke-test: код $status." >&2
+            echo "AppRun не оставил GTK-приложение запущенным: код $status." >&2
             exit 1
           fi
-
       - name: Upload AppImage artifact
         if: always() && steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
