@@ -33,10 +33,13 @@ class AppImageTransfer:
             self._make_executable(source_path)
             return source_path
 
-        target = self._unique_target(self._normalized_name(source_path.name))
-        if target.exists() and filecmp.cmp(source_path, target, shallow=False):
-            source_path.unlink()
-            return target
+        name = self._normalized_name(source_path.name)
+        target = self.destination / name
+        if target.exists():
+            if target.is_file() and filecmp.cmp(source_path, target, shallow=False):
+                source_path.unlink()
+                return target
+            target = self._unique_target(name)
 
         temporary = self._temporary_path(target)
         try:
