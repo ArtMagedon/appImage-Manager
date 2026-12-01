@@ -11,7 +11,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 
 from appimage_manager.core.config import Settings
-from appimage_manager.core.desktop_entry import DesktopDocument
+from appimage_manager.core.desktop_entry import DesktopDocument, desktop_exec_for_path
 from appimage_manager.core.manager import AppImageManager, FORM_FIELDS
 from appimage_manager.core.scanner import AppImageScanner, AppRecord
 from appimage_manager.i18n import language_for, translator
@@ -478,9 +478,12 @@ class MainWindow(Adw.ApplicationWindow):
         for key in FORM_FIELDS:
             entry = self._add_labeled_entry(general, self.t(field_titles[key]), values.get(key, ""))
             self._field_entries[key] = entry
-            entry.connect("changed", self._on_form_changed)
-        exec_help = "The command must launch this AppImage. Arguments and field codes such as %U or %F are supported." if language_for(self.settings.language) == "en" else "Команда должна запускать выбранный AppImage. Допускаются аргументы и коды %U, %F и т. п."
-        self._field_entries["Exec"].set_tooltip_text(exec_help)
+            if key == "Exec":
+                entry.set_editable(False)
+                entry.add_css_class("dim-label")
+                entry.set_tooltip_text(self.t("exec_locked_help"))
+            else:
+                entry.connect("changed", self._on_form_changed)
         self._editor_content.append(general)
 
         appearance = self._section(self.t("appearance"))
@@ -603,6 +606,9 @@ class MainWindow(Adw.ApplicationWindow):
         return entry
 
     def _populate_form(self, values: dict[str, str]) -> None:
+        if self.current_record:
+            values = dict(values)
+            values["Exec"] = desktop_exec_for_path(self.current_record.path.resolve())
         for key, entry in self._field_entries.items():
             entry.set_text(values.get(key, ""))
         if self._icon_path_entry:
@@ -627,6 +633,8 @@ class MainWindow(Adw.ApplicationWindow):
         if self._icon_path_entry:
             values["Icon"] = self._icon_path_entry.get_text()
         values["Type"] = "Application"
+        if self.current_record:
+            values["Exec"] = desktop_exec_for_path(self.current_record.path.resolve())
         document.update(values)
         self._syncing = True
         self._raw_buffer.set_text(document.text)
@@ -649,11 +657,20 @@ class MainWindow(Adw.ApplicationWindow):
             return GLib.SOURCE_REMOVE
         start, end = self._raw_buffer.get_bounds()
         text = self._raw_buffer.get_text(start, end, True)
-        values, errors = DesktopDocument(text).values()
+        document = DesktopDocument(text)
+        values, errors = document.values()
         if errors:
             self._show_validation(errors)
             return GLib.SOURCE_REMOVE
+        if self.current_record:
+            expected_exec = desktop_exec_for_path(self.current_record.path.resolve())
+            if values.get("Exec") != expected_exec:
+                document.update({"Exec": expected_exec})
+                text = document.text
+                values, _errors = document.values()
         self._syncing = True
+        if text != self._raw_buffer.get_text(start, end, True):
+            self._raw_buffer.set_text(text)
         self._populate_form(values)
         self._syncing = False
         self._validate_draft(text)
