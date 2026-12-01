@@ -81,8 +81,8 @@ class ScannerTests(unittest.TestCase):
             image.write_text("placeholder")
             image.chmod(0o755)
             (desktops / "demo.desktop").write_text(
-                "[Desktop Entry]\\nType=Application\\nName=Demo\\n"
-                + f'Exec="{image.resolve()}" %F\\nX-AppImage-Path={image.resolve()}\\n',
+                "[Desktop Entry]\nType=Application\nName=Demo\n"
+                + f'Exec="{image.resolve()}" %F\nX-AppImage-Path={image.resolve()}\n',
                 encoding="utf-8",
             )
             settings = Settings(
