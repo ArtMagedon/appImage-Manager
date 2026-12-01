@@ -74,7 +74,7 @@ class ManagerTests(unittest.TestCase):
             target = AppImageManager(settings).save(
                 record,
                 {"Name": "No Version", "Exec": f'"{image}" %U'},
-                "[Desktop Entry]\\nType=Application\\n",
+                "[Desktop Entry]\nType=Application\n",
             )
             self.assertNotIn("X-AppImage-Version=", target.read_text(encoding="utf-8"))
 
