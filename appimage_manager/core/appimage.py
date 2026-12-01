@@ -8,11 +8,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 
+UNKNOWN_VERSION = "—"
+
+
 @dataclass
 class AppImageMetadata:
     path: Path
     name: str
-    version: str = "—"
+    version: str = UNKNOWN_VERSION
     comment: str = ""
     description: str = ""
     categories: str = "Utility;"
@@ -52,60 +55,113 @@ class AppImageInspector:
             metadata.inspection_note = f"Не удалось прочитать SquashFS: {exc}"
             return metadata
 
-        desktop_paths = [p for p in listing if p.lower().endswith(".desktop") and "/mimeinfo/" not in p.lower()]
+        desktop_paths = [
+            item for item in listing
+            if item.lower().endswith(".desktop") and "/mimeinfo/" not in item.lower()
+        ]
         desktop_paths.sort(key=self._desktop_priority)
-        if desktop_paths:
-            internal_path = desktop_paths[0]
+
+        # The AppDir root desktop file is the canonical entry. Other desktop files
+        # are still inspected because some packagers leave the version key there.
+        for index, internal_path in enumerate(desktop_paths[:40]):
             try:
                 raw_desktop = self._read_file(path, internal_path).decode("utf-8", errors="replace")
                 from .desktop_entry import parse_desktop_text
+
                 values, _ = parse_desktop_text(raw_desktop)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+                continue
+
+            if index == 0:
                 metadata.internal_desktop = values
                 metadata.desktop_id = Path(internal_path).name
-                metadata.name = values.get("Name", metadata.name)
+                metadata.name = (
+                    values.get("X-AppImage-Name")
+                    or values.get("Name")
+                    or metadata.name
+                )
                 metadata.comment = values.get("Comment", "")
                 metadata.categories = values.get("Categories", metadata.categories)
-                metadata.version = values.get("X-AppImage-Version") or values.get("X-AppImage-Release") or metadata.version
-            except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
-                pass
+
+            if metadata.version == UNKNOWN_VERSION:
+                metadata.version = self._clean_version(
+                    values.get("X-AppImage-Version")
+                    or values.get("X-AppImage-Release")
+                ) or UNKNOWN_VERSION
 
         appstream_paths = [
-            p for p in listing
-            if p.lower().endswith((".metainfo.xml", ".appdata.xml"))
-            or "/metainfo/" in p.lower() and p.lower().endswith(".xml")
+            item for item in listing
+            if self._is_appstream_metadata_path(item)
         ]
-        for appstream_path in appstream_paths[:12]:
+        for appstream_path in appstream_paths[:40]:
             try:
                 xml_bytes = self._read_file(path, appstream_path)
                 self._apply_appstream(metadata, xml_bytes)
-                if metadata.version != "—":
+                if metadata.version != UNKNOWN_VERSION:
                     break
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ET.ParseError):
                 continue
 
         icon_paths = [
-            p for p in listing
-            if p.lower().endswith((".png", ".svg", ".xpm"))
-            and ("/icons/" in p.lower() or "/pixmaps/" in p.lower() or Path(p).name.lower() in {".diricon", "app.png"})
+            item for item in listing
+            if item.lower().endswith((".png", ".svg", ".xpm"))
+            and (
+                "/icons/" in item.lower()
+                or "/pixmaps/" in item.lower()
+                or Path(item).name.lower() in {".diricon", "app.png"}
+            )
         ]
         desktop_stem = Path(metadata.desktop_id).stem.lower() if metadata.desktop_id else ""
         if desktop_stem:
-            matched = [p for p in icon_paths if Path(p).stem.lower() in {desktop_stem, desktop_stem.replace(".desktop", "")}]
+            matched = [
+                item for item in icon_paths
+                if Path(item).stem.lower() in {desktop_stem, desktop_stem.replace(".desktop", "")}
+            ]
         else:
             matched = []
         if not matched:
             name_token = re.sub(r"[^a-z0-9]", "", metadata.name.lower())
-            matched = [p for p in icon_paths if name_token and name_token in re.sub(r"[^a-z0-9]", "", Path(p).stem.lower())]
+            matched = [
+                item for item in icon_paths
+                if name_token and name_token in re.sub(r"[^a-z0-9]", "", Path(item).stem.lower())
+            ]
         if not matched and len(icon_paths) <= 8:
             matched = icon_paths
         matched.sort(key=self._icon_priority, reverse=True)
         metadata.icon_candidates = matched[:30]
         if metadata.icon_candidates:
             metadata.icon_internal_path = metadata.icon_candidates[0]
+
+        if metadata.version == UNKNOWN_VERSION:
+            metadata.inspection_note = (
+                "Версия приложения не найдена во встроенных метаданных. "
+                "В AppImage нет обязательного универсального поля версии."
+            )
         return metadata
 
     def extract_icon(self, appimage: Path, internal_path: str) -> bytes:
         return self._read_file(appimage, internal_path)
+
+    @staticmethod
+    def _clean_version(value: str | None) -> str | None:
+        if not value:
+            return None
+        cleaned = value.strip()
+        if cleaned.casefold() in {"", "false", "true", "unknown", "none", "n/a", "—", "-"}:
+            return None
+        return cleaned
+
+    @staticmethod
+    def _is_appstream_metadata_path(path: str) -> bool:
+        lower = path.lower()
+        filename = Path(lower).name
+        return (
+            filename.endswith((".metainfo.xml", ".appdata.xml", ".releases.xml"))
+            or (
+                ("/metainfo/" in lower or "/appdata/" in lower)
+                and filename.endswith(".xml")
+            )
+        )
 
     def _list_files(self, path: Path) -> list[str]:
         process = subprocess.run(
@@ -119,10 +175,12 @@ class AppImageInspector:
         for line in process.stdout.splitlines():
             item = line.strip()
             if item.startswith("squashfs-root/"):
-                found.append(item[len("squashfs-root/"):])
+                item = item[len("squashfs-root/"):]
             elif item.startswith("./"):
-                found.append(item[2:])
-            elif item and "." in Path(item).name:
+                item = item[2:]
+            elif item == "squashfs-root":
+                continue
+            if item and item not in {".", "/"} and not item.endswith("/"):
                 found.append(item)
         return list(dict.fromkeys(found))
 
@@ -144,7 +202,6 @@ class AppImageInspector:
             raise last_error
         raise OSError(f"Не удалось извлечь {internal_path}")
 
-
     @staticmethod
     def _unsquashfs_command(arguments: list[str]) -> list[str]:
         # Flatpak uses the host's read-only extractor so metadata inspection does not
@@ -155,8 +212,13 @@ class AppImageInspector:
 
     @staticmethod
     def _desktop_priority(path: str) -> tuple[int, int, str]:
-        lower = path.lower()
-        score = 0 if "/applications/" in lower else 1
+        # The AppDir specification places the principal desktop file in the root.
+        if "/" not in path.strip("/"):
+            score = 0
+        elif "/applications/" in f"/{path.lower()}":
+            score = 1
+        else:
+            score = 2
         return score, len(path), path
 
     @staticmethod
@@ -177,9 +239,25 @@ class AppImageInspector:
         def local_name(node: ET.Element) -> str:
             return node.tag.rsplit("}", 1)[-1]
 
-        component = root if local_name(root) == "component" else next(
+        root_name = local_name(root)
+        component = root if root_name == "component" else next(
             (node for node in root.iter() if local_name(node) == "component"), None
         )
+
+        def find_release_version(parent: ET.Element) -> str | None:
+            for node in parent.iter():
+                if local_name(node) == "release":
+                    version = AppImageInspector._clean_version(node.get("version"))
+                    if version:
+                        return version
+            return None
+
+        # AppStream permits release data in a separate *.releases.xml file whose
+        # root element is <releases>, not <component>.
+        if root_name == "releases":
+            if metadata.version == UNKNOWN_VERSION:
+                metadata.version = find_release_version(root) or UNKNOWN_VERSION
+            return
         if component is None:
             return
 
@@ -210,9 +288,5 @@ class AppImageInspector:
             ]
         if categories and metadata.categories == "Utility;":
             metadata.categories = ";".join(categories) + ";"
-        releases_node = next((node for node in component if local_name(node) == "releases"), None)
-        releases = [child for child in releases_node if local_name(child) == "release"] if releases_node is not None else []
-        if metadata.version == "—" and releases:
-            version = releases[0].get("version")
-            if version:
-                metadata.version = version.strip()
+        if metadata.version == UNKNOWN_VERSION:
+            metadata.version = find_release_version(component) or UNKNOWN_VERSION
