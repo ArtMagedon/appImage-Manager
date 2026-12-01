@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
@@ -105,6 +106,7 @@ class StorageMigrator:
             + len(icon_sources)
             + len(managed_desktops)
             + len(backup_sources)
+            + (len(managed_desktops) if new.backup_desktop else 0)
         )
         total = max(total, 1)
         completed = 0
@@ -158,6 +160,17 @@ class StorageMigrator:
                         copied.append(destination)
                     summary.backups += 1
                     report(f"backup:{source.name}")
+
+            if new.backup_desktop:
+                backup_target_root = new_desktops / ".appimage-manager-backups"
+                for source, _values in managed_desktops:
+                    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+                    backup_target = backup_target_root / f"{source.name}.{timestamp}.bak"
+                    destination, created = self._copy_unique(source, backup_target)
+                    if created:
+                        copied.append(destination)
+                    summary.backups += 1
+                    report(f"backup:{destination.name}")
 
             desktop_rewrites: list[tuple[Path, Path, str]] = []
             for source, values in managed_desktops:
