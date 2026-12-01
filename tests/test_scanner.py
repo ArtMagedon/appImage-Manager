@@ -29,7 +29,7 @@ class ScannerTests(unittest.TestCase):
             icon.write_text("<svg/>")
             (desktops / "demo.desktop").write_text(
                 "[Desktop Entry]\nType=Application\nName=Demo\n"
-                f'Icon={icon}\nExec="{image}" %U\nX-AppImage-Path={image}\n',
+                f'Icon={icon}\nExec="{image.resolve()}"\nX-AppImage-Path={image.resolve()}\n',
                 encoding="utf-8",
             )
             settings = Settings(appimage_dir=str(images), desktop_dir=str(desktops), icons_dir=str(icons))
@@ -61,13 +61,36 @@ class ScannerTests(unittest.TestCase):
             image.chmod(0o755)
             (desktops / "demo.desktop").write_text(
                 "[Desktop Entry]\nType=Application\nName=Demo\nIcon=missing-appimage-manager-test-icon\n"
-                f'Exec="{image}" %U\nX-AppImage-Path={image}\n',
+                f'Exec="{image.resolve()}"\nX-AppImage-Path={image.resolve()}\n',
                 encoding="utf-8",
             )
             settings = Settings(appimage_dir=str(images), desktop_dir=str(desktops), icons_dir=str(root / "icons"))
             records = AppImageScanner(FakeInspector()).scan(settings)
             self.assertEqual(records[0].status, "problem")
             self.assertTrue(any("Иконка не найдена" in error for error in records[0].errors))
+
+
+    def test_field_codes_in_exec_are_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            images = root / "Applications"
+            desktops = root / "desktops"
+            images.mkdir()
+            desktops.mkdir()
+            image = images / "demo.AppImage"
+            image.write_text("placeholder")
+            image.chmod(0o755)
+            (desktops / "demo.desktop").write_text(
+                "[Desktop Entry]\\nType=Application\\nName=Demo\\n"
+                + f'Exec="{image.resolve()}" %F\\nX-AppImage-Path={image.resolve()}\\n',
+                encoding="utf-8",
+            )
+            settings = Settings(
+                appimage_dir=str(images), desktop_dir=str(desktops), icons_dir=str(root / "icons")
+            )
+            records = AppImageScanner(FakeInspector()).scan(settings)
+            self.assertEqual(records[0].status, "problem")
+            self.assertTrue(any("только путь" in error for error in records[0].errors))
 
 
 if __name__ == "__main__":
