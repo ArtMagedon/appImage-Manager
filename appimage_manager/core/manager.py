@@ -7,7 +7,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
-from .appimage import AppImageInspector
+from .appimage import AppImageInspector, UNKNOWN_VERSION
 from .config import Settings
 from .desktop_entry import DesktopDocument, desktop_exec_for_path, desktop_slug, exec_tokens, required_field_errors
 from .scanner import AppRecord
@@ -59,7 +59,8 @@ class AppImageManager:
         if not record.desktop_path:
             values["Type"] = "Application"
             values["X-AppImage-Path"] = str(record.path.resolve())
-            values["X-AppImage-Version"] = record.metadata.version
+            if record.metadata.version != UNKNOWN_VERSION:
+                values["X-AppImage-Version"] = record.metadata.version
             if record.metadata.appstream_id:
                 values.setdefault("X-AppStream-Id", record.metadata.appstream_id)
 
@@ -138,7 +139,6 @@ class AppImageManager:
         clean_values = {key: str(value).strip() for key, value in values.items() if value is not None}
         clean_values["Type"] = "Application"
         clean_values["X-AppImage-Path"] = str(image_path)
-        clean_values["X-AppImage-Version"] = record.metadata.version
         if not clean_values.get("Exec"):
             clean_values["Exec"] = desktop_exec_for_path(image_path)
         if icon_source:
@@ -176,8 +176,9 @@ class AppImageManager:
         updates: dict[str, str | None] = {
             "Type": "Application",
             "X-AppImage-Path": str(image_path),
-            "X-AppImage-Version": record.metadata.version,
         }
+        if record.metadata.version != UNKNOWN_VERSION:
+            updates["X-AppImage-Version"] = record.metadata.version
         for key in FORM_FIELDS + ["Icon"]:
             if key in clean_values:
                 updates[key] = clean_values[key]
