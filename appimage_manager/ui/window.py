@@ -949,7 +949,15 @@ class MainWindow(Adw.ApplicationWindow):
         self._editor_content.append(raw_section)
 
         bottom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        bottom.set_halign(Gtk.Align.END)
+        delete_button = Gtk.Button(label=self.t("delete_app"))
+        delete_button.add_css_class("destructive-action")
+        delete_button.set_halign(Gtk.Align.START)
+        delete_button.connect("clicked", self._confirm_delete_current)
+        bottom.append(delete_button)
+        spacer = Gtk.Box()
+        spacer.set_hexpand(True)
+        bottom.append(spacer)
+        bottom.set_halign(Gtk.Align.FILL)
         save_label = self.t("save") if self.current_record.desktop_path else self.t("save_and_connect")
         save = Gtk.Button(label=save_label)
         save.add_css_class("suggested-action")
@@ -1270,6 +1278,96 @@ class MainWindow(Adw.ApplicationWindow):
         self.toast(f"{self.t('saved')}: {target.name}")
         self.show_overview()
         self.refresh_records()
+
+    def _confirm_delete_current(self, *_args) -> None:
+        if not self.current_record:
+            return
+        dialog = Gtk.Dialog()
+        dialog.set_title(self.t("delete_app"))
+        dialog.set_transient_for(self)
+        dialog.set_modal(True)
+        dialog.add_button(self.t("cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(self.t("delete_trash"), Gtk.ResponseType.ACCEPT)
+        dialog.add_button(self.t("delete_forever"), Gtk.ResponseType.REJECT)
+        content = dialog.get_content_area()
+        content.set_spacing(10)
+        content.set_margin_start(20)
+        content.set_margin_end(20)
+        content.set_margin_top(18)
+        content.set_margin_bottom(18)
+        name = self.current_record.metadata.name or self.current_record.path.name
+        warning = Gtk.Label(label=self.t("delete_confirmation").format(name=name))
+        warning.set_xalign(0)
+        warning.set_wrap(True)
+        content.append(warning)
+        dialog.connect("response", self._on_delete_choice)
+        dialog.present()
+
+    def _on_delete_choice(self, dialog: Gtk.Dialog, response: int) -> None:
+        dialog.destroy()
+        if response == Gtk.ResponseType.ACCEPT:
+            self._delete_current(trash=True)
+        elif response == Gtk.ResponseType.REJECT:
+            self._confirm_permanent_delete()
+
+    def _confirm_permanent_delete(self) -> None:
+        if not self.current_record:
+            return
+        dialog = Gtk.Dialog()
+        dialog.set_title(self.t("delete_forever"))
+        dialog.set_transient_for(self)
+        dialog.set_modal(True)
+        dialog.add_button(self.t("cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(self.t("confirm_delete_forever"), Gtk.ResponseType.ACCEPT)
+        content = dialog.get_content_area()
+        content.set_spacing(10)
+        content.set_margin_start(20)
+        content.set_margin_end(20)
+        content.set_margin_top(18)
+        content.set_margin_bottom(18)
+        warning = Gtk.Label(label=self.t("delete_forever_warning"))
+        warning.set_xalign(0)
+        warning.set_wrap(True)
+        content.append(warning)
+        dialog.connect(
+            "response",
+            lambda dlg, response: (dlg.destroy(), self._delete_current(trash=False))
+            if response == Gtk.ResponseType.ACCEPT else dlg.destroy(),
+        )
+        dialog.present()
+
+    def _delete_current(self, trash: bool) -> None:
+        record = self.current_record
+        if not record:
+            return
+        desktop_paths = list(dict.fromkeys(record.desktop_matches))
+        if record.desktop_path and record.desktop_path not in desktop_paths:
+            desktop_paths.append(record.desktop_path)
+        desktop_paths = [path for path in desktop_paths if path.is_file()]
+        image_path = record.path.expanduser().resolve()
+        try:
+            # Remove menu entries first; delete/trash the AppImage only after they succeed.
+            for path in desktop_paths:
+                self._remove_path(path, trash)
+            if image_path.exists():
+                self._remove_path(image_path, trash)
+        except Exception as exc:
+            self.toast(f"{self.t('delete_failed')}: {exc}")
+            return
+
+        self.current_record = None
+        self.show_overview()
+        self.refresh_records()
+        self.toast(self.t("deleted_to_trash") if trash else self.t("deleted_forever"))
+
+    @staticmethod
+    def _remove_path(path: Path, trash: bool) -> None:
+        if trash:
+            moved = Gio.File.new_for_path(str(path)).trash(None)
+            if not moved:
+                raise OSError(f"Не удалось переместить в корзину: {path}")
+        else:
+            path.unlink()
 
     def _on_make_executable(self, *_args) -> None:
         if not self.current_record:
