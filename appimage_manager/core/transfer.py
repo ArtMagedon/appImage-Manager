@@ -74,6 +74,58 @@ class AppImageTransfer:
         finally:
             temporary.unlink(missing_ok=True)
 
+    def replace_file(
+        self,
+        source: str | Path,
+        target: str | Path,
+        progress: ProgressCallback | None = None,
+    ) -> Path:
+        """Atomically replace a managed AppImage with a validated local file.
+
+        The selected source is copied, never moved. The existing target remains
+        untouched until the complete replacement has passed validation.
+        """
+        selected_source = Path(source).expanduser()
+        if selected_source.is_symlink():
+            raise ValueError("Символические ссылки на AppImage нельзя использовать для обновления")
+        source_path = selected_source.resolve(strict=True)
+        if not source_path.is_file():
+            raise ValueError("Выбранный путь не является файлом")
+
+        selected_target = Path(target).expanduser()
+        if selected_target.is_symlink():
+            raise ValueError("Нельзя заменять AppImage, являющийся символической ссылкой")
+        target_path = selected_target.resolve(strict=True)
+        if not target_path.is_file():
+            raise FileNotFoundError(f"Текущий AppImage не найден: {target_path}")
+        if target_path.parent.resolve() != self.destination:
+            raise ValueError("Обновлять можно только AppImage из управляемой папки")
+        if source_path == target_path:
+            raise ValueError("Выбранный файл уже является текущим AppImage")
+
+        self._validate_appimage(source_path)
+        temporary = self._temporary_path(target_path)
+        try:
+            total = source_path.stat().st_size
+            copied = 0
+            with source_path.open("rb") as input_stream, temporary.open("wb") as output_stream:
+                while chunk := input_stream.read(CHUNK_SIZE):
+                    output_stream.write(chunk)
+                    copied += len(chunk)
+                    if progress:
+                        progress(copied / total if total else 1.0, f"replace:{source_path.name}")
+                output_stream.flush()
+                os.fsync(output_stream.fileno())
+
+            self._make_executable(temporary)
+            self._validate_appimage(temporary)
+            os.replace(temporary, target_path)
+            if progress:
+                progress(1.0, f"replace:{target_path.name}")
+            return target_path
+        finally:
+            temporary.unlink(missing_ok=True)
+
     def download(self, url: str, progress: ProgressCallback | None = None) -> Path:
         parsed = urlsplit(url.strip())
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
