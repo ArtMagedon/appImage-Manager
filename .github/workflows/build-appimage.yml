@@ -89,11 +89,13 @@ jobs:
 
           system_glibc="$(/usr/bin/getconf GNU_LIBC_VERSION | /usr/bin/awk '{print $2}')"
           lowest_glibc="$(printf '%s\n%s\n' "$system_glibc" "$APPDIR_LIBC_VERSION" | /usr/bin/sort -V | /usr/bin/head -n1)"
-          if [[ "$lowest_glibc" == "$APPDIR_LIBC_VERSION" && "$system_glibc" != "$APPDIR_LIBC_VERSION" ]]; then
+          if [[ "$lowest_glibc" == "$APPDIR_LIBC_VERSION" ]]; then
             runtime_dir="$appdir/runtime/default"
+            loader_path="/lib64/ld-linux-x86-64.so.2"
             app_ld_library_path="$APPDIR_LIBRARY_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           else
             runtime_dir="$appdir/runtime/compat"
+            loader_path="$runtime_dir/lib64/ld-linux-x86-64.so.2"
             app_ld_library_path="$APPDIR_LIBRARY_PATH:$APPDIR_LIBC_LIBRARY_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           fi
           printf 'set environment LD_LIBRARY_PATH %s\n' "$app_ld_library_path" >> "$commands"
@@ -106,7 +108,7 @@ jobs:
               -ex run -ex "info sharedlibrary" -ex "info proc mappings" \
               -ex 'info symbol $pc' -ex 'x/12i $pc' \
               -ex "thread apply all bt full" \
-              --args "$runtime_dir/lib64/ld-linux-x86-64.so.2" --library-path "$app_ld_library_path" "$appdir/usr/bin/python3.12" -m appimage_manager
+              --args "$loader_path" --library-path "$app_ld_library_path" "$appdir/usr/bin/python3.12" -m appimage_manager
           status=$?
           set -e
           if [[ "$status" -ne 124 ]]; then
