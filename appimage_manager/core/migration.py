@@ -34,6 +34,7 @@ class StorageMigrator:
         old: Settings,
         new: Settings,
         progress: ProgressCallback | None = None,
+        persist: Callable[[], None] | None = None,
     ) -> MigrationSummary:
         old_images = self._path(old.appimage_dir)
         new_images = self._path(new.appimage_dir)
@@ -46,7 +47,14 @@ class StorageMigrator:
         move_desktops = old_desktops != new_desktops
         move_icons = old_icons != new_icons
         if not (move_images or move_desktops or move_icons):
+            if persist:
+                persist()
             return MigrationSummary()
+
+        for directory in (new_images, new_desktops, new_icons):
+            directory.mkdir(parents=True, exist_ok=True)
+            if not directory.is_dir():
+                raise RuntimeError(f"Путь не является папкой: {directory}")
 
         image_sources = self._files_with_suffix(old_images, ".appimage")
         image_source_map = {self._path(path): path for path in image_sources}
@@ -195,6 +203,11 @@ class StorageMigrator:
                 previous_mode = target.stat().st_mode if target.exists() else None
                 os.replace(temporary, target)
                 committed.append((target, previous, previous_mode))
+
+            # Persist new settings only after all destination files are ready.
+            # If saving fails, the exception handler restores originals and removes copies.
+            if persist:
+                persist()
 
             # Source cleanup happens only after every destination is in place.
             if move_images:
