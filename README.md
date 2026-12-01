@@ -22,6 +22,14 @@
       <img src="https://github.com/ArtMagedon/appImage-Manager/actions/workflows/tests.yml/badge.svg?branch=main"
            alt="Tests">
     </a>
+    <a href="https://github.com/ArtMagedon/appImage-Manager/actions/workflows/build-deb.yml">
+      <img src="https://github.com/ArtMagedon/appImage-Manager/actions/workflows/build-deb.yml/badge.svg?branch=main"
+           alt="Build DEB">
+    </a>
+    <a href="https://github.com/ArtMagedon/appImage-Manager/actions/workflows/build-flatpak.yml">
+      <img src="https://github.com/ArtMagedon/appImage-Manager/actions/workflows/build-flatpak.yml/badge.svg?branch=main"
+           alt="Build Flatpak">
+    </a>
     <a href="LICENSE">
       <img src="https://img.shields.io/github/license/ArtMagedon/appImage-Manager"
            alt="License">
@@ -38,6 +46,10 @@
     <a href="https://github.com/ArtMagedon/appImage-Manager/releases">Релизы</a>
     ·
     <a href="https://github.com/ArtMagedon/appImage-Manager/actions/workflows/build-appimage.yml">Собрать AppImage</a>
+    ·
+    <a href="https://github.com/ArtMagedon/appImage-Manager/actions/workflows/build-deb.yml">Собрать .deb</a>
+    ·
+    <a href="https://github.com/ArtMagedon/appImage-Manager/actions/workflows/build-flatpak.yml">Собрать Flatpak</a>
     ·
     <a href="LICENSE">Лицензия GPL-3.0-or-later</a>
   </p>
