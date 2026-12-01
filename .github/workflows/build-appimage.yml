@@ -20,7 +20,7 @@ jobs:
       - name: Install headless GTK test tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends dbus-x11 xvfb xauth
+          sudo apt-get install -y --no-install-recommends dbus-daemon dbus-x11 xvfb xauth
 
       - name: Build AppImage
         id: build
@@ -66,6 +66,10 @@ jobs:
       - name: Smoke-test GTK application startup
         shell: bash
         run: |
+          set -euo pipefail
+          command -v timeout
+          command -v dbus-run-session
+          command -v xvfb-run
           set +e
           timeout --signal=TERM --kill-after=5s 15s \
             dbus-run-session -- xvfb-run -a env \
