@@ -23,6 +23,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends dbus-x11 xvfb xauth
 
       - name: Build AppImage
+        id: build
         run: ./scripts/build-appimage.sh
 
       - name: Inspect AppImage contents
@@ -46,6 +47,15 @@ jobs:
           test -d "$appdir/usr/lib/python3/dist-packages/appimage_manager"
           test -f "$appdir/usr/share/applications/org.mikosmart.AppImageManager.desktop"
           test -f "$appdir/usr/share/metainfo/org.mikosmart.AppImageManager.metainfo.xml"
+          test -f "$appdir/AppRun.env"
+
+          echo "--- AppRun.env ---"
+          cat "$appdir/AppRun.env"
+          echo "--- Python launcher ---"
+          ls -l "$appdir/usr/bin/python3" "$appdir/usr/bin/python3.12"
+          readlink -f "$appdir/usr/bin/python3" || true
+          file "$appdir/usr/bin/python3.12"
+          readelf -l "$appdir/usr/bin/python3.12" | grep -A1 'Requesting program interpreter' || true
 
       - name: Smoke-test GTK application startup
         shell: bash
@@ -64,6 +74,7 @@ jobs:
           fi
 
       - name: Upload AppImage artifact
+        if: always() && steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: AppImage-x86_64
