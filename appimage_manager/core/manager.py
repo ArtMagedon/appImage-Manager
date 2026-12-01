@@ -83,6 +83,13 @@ class AppImageManager:
             return None
         return self.store_icon_bytes(data, record.path, extension)
 
+    def download_icon(self, url: str, appimage: Path) -> Path:
+        """Download a remote image and store it as a normalized 256x256 PNG."""
+        from .icons import download_and_store_icon
+
+        target = self._icon_target(appimage, ".png")
+        return download_and_store_icon(url, target)
+
     def store_icon_file(self, source: Path, appimage: Path) -> Path:
         if not source.is_file():
             raise FileNotFoundError(source)
