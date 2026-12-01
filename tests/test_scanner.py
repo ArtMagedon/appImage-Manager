@@ -1,10 +1,11 @@
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
 from appimage_manager.core.appimage import AppImageMetadata
 from appimage_manager.core.config import Settings
-from appimage_manager.core.scanner import AppImageScanner
+from appimage_manager.core.scanner import AppImageScanner, ScanCancelled
 
 
 class FakeInspector:
@@ -92,6 +93,46 @@ class ScannerTests(unittest.TestCase):
             self.assertEqual(records[0].status, "problem")
             self.assertTrue(any("только путь" in error for error in records[0].errors))
 
+
+    def test_recursive_discovery_can_be_cancelled_during_traversal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            managed = root / "Applications"
+            elsewhere = root / "Downloads"
+            managed.mkdir()
+            elsewhere.mkdir()
+            candidate = elsewhere / "found.AppImage"
+            candidate.write_bytes(b"\\x7fELF" + bytes(8192))
+            cancel_event = threading.Event()
+            reported = []
+
+            def cancel_after_first_directory(directory):
+                reported.append(directory)
+                cancel_event.set()
+
+            with self.assertRaises(ScanCancelled):
+                AppImageScanner(FakeInspector()).discover_appimages(
+                    exclude_dir=managed,
+                    root=root,
+                    progress=cancel_after_first_directory,
+                    cancel_event=cancel_event,
+                )
+            self.assertTrue(reported)
+
+    def test_recursive_discovery_stops_immediately_when_already_cancelled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            managed = root / "Applications"
+            managed.mkdir()
+            cancel_event = threading.Event()
+            cancel_event.set()
+
+            with self.assertRaises(ScanCancelled):
+                AppImageScanner(FakeInspector()).discover_appimages(
+                    exclude_dir=managed,
+                    root=root,
+                    cancel_event=cancel_event,
+                )
 
     def test_recursive_discovery_excludes_managed_folder_and_ignores_non_elf_files(self):
         with tempfile.TemporaryDirectory() as tmp:
