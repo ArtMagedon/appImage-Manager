@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import os
+import subprocess
 import threading
 from pathlib import Path
 
@@ -46,6 +47,13 @@ CSS = b"""
 .path-label { color: alpha(@theme_fg_color, 0.68); font-size: 0.86em; }
 .validation-error { color: @error_color; }
 .validation-ok { color: @success_color; }
+button.suggested-action {
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
+}
+button.suggested-action:hover {
+  background-color: shade(@accent_bg_color, 0.92);
+}
 """
 
 
@@ -85,6 +93,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._migration_label: Gtk.Label | None = None
         self._migration_progress: Gtk.ProgressBar | None = None
         self._migration_pulse_timeout = 0
+        self._css_provider: Gtk.CssProvider | None = None
 
         self.set_default_size(1200, 820)
         self.set_size_request(760, 560)
@@ -96,11 +105,34 @@ class MainWindow(Adw.ApplicationWindow):
         GLib.idle_add(self.refresh_records)
 
     def _install_css(self) -> None:
-        provider = Gtk.CssProvider()
-        provider.load_from_data(CSS)
+        self._css_provider = Gtk.CssProvider()
         display = Gdk.Display.get_default()
         if display:
-            Gtk.StyleContext.add_provider_for_display(display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            Gtk.StyleContext.add_provider_for_display(display, self._css_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self._apply_accent_color()
+
+    def _apply_accent_color(self) -> None:
+        palette = {
+            "default": "#E95420", "bark": "#787859", "sage": "#657B69",
+            "olive": "#4B8501", "viridian": "#03875B", "prussiangreen": "#308280",
+            "blue": "#0073E5", "purple": "#7764D8", "magenta": "#B34CB3",
+            "red": "#DA3450", "yellow": "#C88800", "wartybrown": "#B39169",
+        }
+        selected = self.settings.accent_color
+        definitions = b""
+        if selected in palette:
+            color = palette[selected]
+            # Keep readable text on the accent background, including yellow.
+            rgb = tuple(int(color[index:index + 2], 16) for index in (1, 3, 5))
+            luminance = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255
+            foreground = "#202020" if luminance > 0.62 else "#FFFFFF"
+            definitions = (
+                f"@define-color accent_color {color};\\n"
+                f"@define-color accent_bg_color {color};\\n"
+                f"@define-color accent_fg_color {foreground};\\n"
+            ).encode("ascii")
+        if self._css_provider:
+            self._css_provider.load_from_data(definitions + CSS)
 
     def _apply_theme(self) -> None:
         manager = Adw.StyleManager.get_default()
@@ -318,6 +350,13 @@ class MainWindow(Adw.ApplicationWindow):
         pill.add_css_class("status-pill")
         pill.add_css_class(f"status-{record.status}")
         bottom.append(pill)
+        launch_button = Gtk.Button.new_from_icon_name("media-playback-start-symbolic")
+        launch_button.set_tooltip_text(self.t("launch"))
+        launch_button.add_css_class("suggested-action")
+        launch_button.add_css_class("flat")
+        launch_button.set_valign(Gtk.Align.CENTER)
+        launch_button.connect("clicked", lambda *_args, item=record: self._launch_appimage(item))
+        bottom.append(launch_button)
         bottom_spacer = Gtk.Box()
         bottom_spacer.set_hexpand(True)
         bottom.append(bottom_spacer)
@@ -346,6 +385,19 @@ class MainWindow(Adw.ApplicationWindow):
         expander.connect("toggled", lambda button, rev=revealer: rev.set_reveal_child(button.get_active()))
         card.append(revealer)
         return card
+
+    def _launch_appimage(self, record: AppRecord) -> None:
+        path = record.path.expanduser().resolve()
+        if not path.is_file():
+            self.toast(f"{self.t('launch_failed')}: {self.t('missing_appimage')}")
+            return
+        if not os.access(path, os.X_OK):
+            self.toast(self.t("launch_not_executable"))
+            return
+        try:
+            subprocess.Popen([str(path)], cwd=str(path.parent), start_new_session=True)
+        except OSError as exc:
+            self.toast(f"{self.t('launch_failed')}: {exc}")
 
     def _small_info_label(self, text: str) -> Gtk.Label:
         label = Gtk.Label(label=text)
@@ -982,6 +1034,20 @@ class MainWindow(Adw.ApplicationWindow):
         options.append(self._labeled_widget(self.t("multi_policy"), self._multi_policy_dropdown))
         self._theme_dropdown = self._dropdown([self.t("system"), self.t("light"), self.t("dark")], {"system": 0, "light": 1, "dark": 2}[self.settings.theme])
         options.append(self._labeled_widget(self.t("theme"), self._theme_dropdown))
+        accent_options = [
+            self.t("system"),
+            "Ubuntu Orange", "Bark", "Sage", "Olive", "Viridian",
+            "Prussian Green", "Blue", "Purple", "Magenta", "Red",
+            "Yellow", "Warty Brown",
+        ]
+        accent_values = [
+            "system", "default", "bark", "sage", "olive", "viridian",
+            "prussiangreen", "blue", "purple", "magenta", "red", "yellow", "wartybrown",
+        ]
+        current_accent = self.settings.accent_color if self.settings.accent_color in accent_values else "system"
+        self._accent_values = accent_values
+        self._accent_dropdown = self._dropdown(accent_options, accent_values.index(current_accent))
+        options.append(self._labeled_widget(self.t("accent_color"), self._accent_dropdown))
         lang_index = {"system": 0, "ru": 1, "en": 2}[self.settings.language]
         self._language_dropdown = self._dropdown([self.t("system"), self.t("russian"), self.t("english")], lang_index)
         options.append(self._labeled_widget(self.t("language"), self._language_dropdown))
@@ -1095,6 +1161,7 @@ class MainWindow(Adw.ApplicationWindow):
             "newest" if self._multi_policy_dropdown.get_selected() == 1 else "manual"
         )
         candidate.theme = ["system", "light", "dark"][self._theme_dropdown.get_selected()]
+        candidate.accent_color = self._accent_values[self._accent_dropdown.get_selected()]
         candidate.language = ["system", "ru", "en"][self._language_dropdown.get_selected()]
 
         paths_changed = any(
