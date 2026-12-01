@@ -65,15 +65,24 @@ CONTAINER_ID="$(
     --entrypoint /bin/sh \
     "$BUILDER_IMAGE" \
     -ec '
-      cache_dir="/build/AppRun/$APPIMAGE_RUNTIME_VERSION"
-      mkdir -p "$cache_dir"
+      set -eu
+      BUILD_DIR="/build/appimage-build"
 
-      fetch_runtime_asset() {
-        asset="$1"
-        target="$cache_dir/$asset"
-        url="https://github.com/AppImageCrafters/AppRun/releases/download/$APPIMAGE_RUNTIME_VERSION/$asset"
+      # appimage-builder 1.1.0 uses mksquashfs from the builder container.
+      apt-get update -qq
+      apt-get install -y --no-install-recommends squashfs-tools
 
-        echo "Загрузка AppRun runtime: $asset"
+      fetch_asset() {
+        url="$1"
+        target="$2"
+        mkdir -p "$(dirname "$target")"
+
+        if [ -s "$target" ] && file "$target" | grep -q "ELF"; then
+          echo "Используется кэш: $target"
+          return 0
+        fi
+
+        echo "Загрузка runtime: $url"
         attempt=1
         while [ "$attempt" -le 5 ]; do
           tmp="$target.tmp"
@@ -86,7 +95,7 @@ CONTAINER_ID="$(
 
           rm -f "$tmp"
           if [ "$attempt" -eq 5 ]; then
-            echo "Не удалось получить корректный ELF-файл: $asset" >&2
+            echo "Не удалось получить корректный ELF-файл: $url" >&2
             return 1
           fi
 
@@ -97,11 +106,19 @@ CONTAINER_ID="$(
         done
       }
 
-      fetch_runtime_asset "AppRun-Release-x86_64"
-      fetch_runtime_asset "libapprun_hooks-Release-x86_64.so"
+      fetch_asset \
+        "https://github.com/AppImageCrafters/AppRun/releases/download/$APPIMAGE_RUNTIME_VERSION/AppRun-Release-x86_64" \
+        "$BUILD_DIR/AppRun/$APPIMAGE_RUNTIME_VERSION/AppRun-Release-x86_64"
+      fetch_asset \
+        "https://github.com/AppImageCrafters/AppRun/releases/download/$APPIMAGE_RUNTIME_VERSION/libapprun_hooks-Release-x86_64.so" \
+        "$BUILD_DIR/AppRun/$APPIMAGE_RUNTIME_VERSION/libapprun_hooks-Release-x86_64.so"
+      fetch_asset \
+        "https://github.com/AppImage/AppImageKit/releases/download/continuous/runtime-x86_64" \
+        "$BUILD_DIR/prime/runtime-x86_64"
 
+      command -v mksquashfs >/dev/null
       cd /build
-      appimage-builder --recipe /src/packaging/appimage/AppImageBuilder.yml --skip-tests
+      appimage-builder --build-dir "$BUILD_DIR" --recipe /src/packaging/appimage/AppImageBuilder.yml --skip-tests
     '
 )"
 
