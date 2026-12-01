@@ -35,6 +35,11 @@ class StorageMigrationTests(unittest.TestCase):
                 + "Icon=" + str(icon) + "\n",
                 encoding="utf-8",
             )
+            unrelated = old_desktops / "unrelated.desktop"
+            unrelated.write_text(
+                "[Desktop Entry]\\nType=Application\\nName=Other\\nExec=other-app\\n",
+                encoding="utf-8",
+            )
             backup = old_desktops / ".appimage-manager-backups" / "deckcraft.desktop.bak"
             backup.parent.mkdir(parents=True)
             backup.write_text("previous desktop entry", encoding="utf-8")
@@ -59,7 +64,11 @@ class StorageMigrationTests(unittest.TestCase):
             self.assertTrue(new_appimage.is_file())
             self.assertTrue(new_icon.is_file())
             self.assertTrue(new_desktop.is_file())
-            self.assertTrue((new_desktops / ".appimage-manager-backups" / backup.name).is_file())
+            new_backup_root = new_desktops / ".appimage-manager-backups"
+            self.assertTrue((new_backup_root / backup.name).is_file())
+            self.assertEqual(len(list(new_backup_root.glob("deckcraft.desktop.*.bak"))), 1)
+            self.assertTrue(unrelated.is_file())
+            self.assertFalse((new_desktops / unrelated.name).exists())
             self.assertFalse(appimage.exists())
             self.assertFalse(icon.exists())
             self.assertFalse(desktop.exists())
@@ -73,7 +82,7 @@ class StorageMigrationTests(unittest.TestCase):
             self.assertEqual(summary.appimages, 1)
             self.assertEqual(summary.icons, 1)
             self.assertEqual(summary.desktop_files, 1)
-            self.assertEqual(summary.backups, 1)
+            self.assertEqual(summary.backups, 2)
             self.assertEqual(progress[-1], (1.0, "done"))
 
     def test_rolls_back_copies_when_settings_cannot_be_saved(self):
@@ -111,6 +120,7 @@ class StorageMigrationTests(unittest.TestCase):
             self.assertTrue(desktop.is_file())
             self.assertFalse((new_images / appimage.name).exists())
             self.assertFalse((new_desktops / desktop.name).exists())
+            self.assertFalse(list((new_desktops / ".appimage-manager-backups").glob("*.bak")))
 
 
 if __name__ == "__main__":
