@@ -93,5 +93,27 @@ class ScannerTests(unittest.TestCase):
             self.assertTrue(any("только путь" in error for error in records[0].errors))
 
 
+    def test_recursive_discovery_excludes_managed_folder_and_ignores_non_elf_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            managed = root / "Applications"
+            elsewhere = root / "Downloads" / "Nested"
+            managed.mkdir()
+            elsewhere.mkdir(parents=True)
+            stored = managed / "stored.AppImage"
+            stored.write_bytes(b"\\x7fELF" + bytes(8192))
+            found = elsewhere / "found.AppImage"
+            found.write_bytes(b"\\x7fELF" + bytes(8192))
+            invalid = elsewhere / "not-really.AppImage"
+            invalid.write_bytes(b"not an executable")
+
+            results = AppImageScanner(FakeInspector()).discover_appimages(
+                exclude_dir=managed,
+                root=root,
+            )
+
+            self.assertEqual(results, [found])
+
+
 if __name__ == "__main__":
     unittest.main()
