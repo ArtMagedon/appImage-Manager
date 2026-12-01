@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import os
 import threading
 from pathlib import Path
@@ -13,6 +14,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 from appimage_manager.core.config import Settings
 from appimage_manager.core.desktop_entry import DesktopDocument, desktop_exec_for_path
 from appimage_manager.core.manager import AppImageManager, FORM_FIELDS
+from appimage_manager.core.migration import MigrationSummary, StorageMigrator
 from appimage_manager.core.scanner import AppImageScanner, AppRecord
 from appimage_manager.i18n import language_for, translator
 
@@ -78,6 +80,10 @@ class MainWindow(Adw.ApplicationWindow):
         self._settings_widgets: dict[str, Gtk.Widget] = {}
         self._settings_return_to = "overview"
         self._switches: dict[str, Gtk.Switch] = {}
+        self._settings_save_in_progress = False
+        self._migration_window: Gtk.Window | None = None
+        self._migration_label: Gtk.Label | None = None
+        self._migration_progress: Gtk.ProgressBar | None = None
 
         self.set_default_size(1200, 820)
         self.set_size_request(760, 560)
@@ -1063,36 +1069,171 @@ class MainWindow(Adw.ApplicationWindow):
         return row
 
     def _save_settings(self, *_args) -> None:
+        if self._settings_save_in_progress:
+            return
+
+        old_settings = copy.deepcopy(self.settings)
+        candidate = copy.deepcopy(self.settings)
         for key, entry in self._settings_widgets.items():
             value = entry.get_text().strip()
             if not value:
                 self.toast(f"{key}: {self.t('missing_folder')}")
                 return
-            setattr(self.settings, key, str(Path(value).expanduser()))
-        self.settings.auto_refresh = self._switches["auto_refresh"].get_active()
-        self.settings.backup_desktop = self._switches["backup_desktop"].get_active()
-        self.settings.check_executable = self._switches["check_executable"].get_active()
-        self.settings.show_hidden_info = self._switches["show_hidden_info"].get_active()
-        self.settings.required_fields = [key for key, check in self._required_checks.items() if check.get_active()]
-        if not self.settings.required_fields:
-            self.settings.required_fields = ["Name", "Exec", "Icon"]
-        self.settings.multiple_desktop_policy = "newest" if self._multi_policy_dropdown.get_selected() == 1 else "manual"
-        self.settings.theme = ["system", "light", "dark"][self._theme_dropdown.get_selected()]
-        self.settings.language = ["system", "ru", "en"][self._language_dropdown.get_selected()]
-        try:
-            self.settings.save()
-        except OSError as exc:
-            self.toast(str(exc))
+            setattr(candidate, key, str(Path(value).expanduser()))
+
+        candidate.auto_refresh = self._switches["auto_refresh"].get_active()
+        candidate.backup_desktop = self._switches["backup_desktop"].get_active()
+        candidate.check_executable = self._switches["check_executable"].get_active()
+        candidate.show_hidden_info = self._switches["show_hidden_info"].get_active()
+        candidate.required_fields = [
+            key for key, check in self._required_checks.items() if check.get_active()
+        ]
+        if not candidate.required_fields:
+            candidate.required_fields = ["Name", "Exec", "Icon"]
+        candidate.multiple_desktop_policy = (
+            "newest" if self._multi_policy_dropdown.get_selected() == 1 else "manual"
+        )
+        candidate.theme = ["system", "light", "dark"][self._theme_dropdown.get_selected()]
+        candidate.language = ["system", "ru", "en"][self._language_dropdown.get_selected()]
+
+        paths_changed = any(
+            Path(getattr(old_settings, key)).expanduser().resolve()
+            != Path(getattr(candidate, key)).expanduser().resolve()
+            for key in ("appimage_dir", "desktop_dir", "icons_dir")
+        )
+        if not paths_changed:
+            try:
+                candidate.save()
+            except OSError as exc:
+                self.toast(str(exc))
+                return
+            self._apply_saved_settings(candidate, None, False)
             return
+
+        self._settings_save_in_progress = True
+        self._show_migration_progress()
+
+        def report(fraction: float, message: str) -> None:
+            GLib.idle_add(self._update_migration_progress, fraction, message)
+
+        def worker() -> None:
+            summary: MigrationSummary | None = None
+            error: str | None = None
+            try:
+                summary = StorageMigrator().migrate(
+                    old_settings,
+                    candidate,
+                    progress=report,
+                    persist=candidate.save,
+                )
+            except Exception as exc:
+                error = str(exc)
+            GLib.idle_add(
+                self._finish_settings_save,
+                candidate,
+                summary,
+                error,
+            )
+
+        threading.Thread(target=worker, name="appimage-storage-migration", daemon=True).start()
+
+    def _show_migration_progress(self) -> None:
+        window = Gtk.Window(title=self.t("moving_data"))
+        window.set_transient_for(self)
+        window.set_modal(True)
+        window.set_deletable(False)
+        window.set_resizable(False)
+        window.set_default_size(430, 135)
+
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        content.set_margin_start(24)
+        content.set_margin_end(24)
+        content.set_margin_top(22)
+        content.set_margin_bottom(22)
+
+        label = Gtk.Label(label=self.t("migration_starting"))
+        label.set_xalign(0)
+        label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        progress = Gtk.ProgressBar()
+        progress.set_show_text(True)
+        progress.set_fraction(0.0)
+
+        content.append(label)
+        content.append(progress)
+        window.set_child(content)
+        self._migration_window = window
+        self._migration_label = label
+        self._migration_progress = progress
+        window.present()
+
+    def _update_migration_progress(self, fraction: float, message: str) -> bool:
+        if self._migration_progress:
+            self._migration_progress.set_fraction(max(0.0, min(1.0, fraction)))
+            self._migration_progress.set_text(f"{int(fraction * 100)}%")
+        if self._migration_label:
+            if message == "starting":
+                text = self.t("migration_starting")
+            elif message == "done":
+                text = self.t("migration_done")
+            else:
+                kind, _, filename = message.partition(":")
+                kind_key = {
+                    "appimage": "migration_appimage",
+                    "icon": "migration_icon",
+                    "desktop": "migration_desktop",
+                    "backup": "migration_backup",
+                }.get(kind)
+                title = self.t(kind_key) if kind_key else self.t("moving_data")
+                text = f"{title}: {filename}" if filename else title
+            self._migration_label.set_text(text)
+        return GLib.SOURCE_REMOVE
+
+    def _finish_settings_save(
+        self,
+        candidate: Settings,
+        summary: MigrationSummary | None,
+        error: str | None,
+    ) -> bool:
+        self._settings_save_in_progress = False
+        if self._migration_window:
+            self._migration_window.destroy()
+        self._migration_window = None
+        self._migration_label = None
+        self._migration_progress = None
+
+        if error:
+            self.toast(f"{self.t('migration_failed')}: {self._localize_error(error)}")
+            return GLib.SOURCE_REMOVE
+
+        self._apply_saved_settings(candidate, summary, True)
+        return GLib.SOURCE_REMOVE
+
+    def _apply_saved_settings(
+        self,
+        candidate: Settings,
+        summary: MigrationSummary | None,
+        paths_changed: bool,
+    ) -> None:
+        self.settings = candidate
         self.tr = translator(self.settings.language)
         self.manager = AppImageManager(self.settings)
         self.search_entry.set_placeholder_text(self.t("search"))
         self.refresh_button.set_tooltip_text(self.t("scan_now"))
         self.header_view_button.set_tooltip_text(self.t("settings"))
         self._apply_theme()
-        self.toast(self.t("settings_saved"))
-        return_to = self._settings_return_to
         self._connect_monitors()
+
+        if summary and summary.warnings:
+            self.toast(self.t("migration_warning"))
+        else:
+            self.toast(self.t("settings_saved"))
+
+        if paths_changed:
+            self.show_overview()
+            self.refresh_records()
+            return
+
+        return_to = self._settings_return_to
         if return_to == "editor" and self.current_record:
             self.open_editor(self.current_record)
         else:
