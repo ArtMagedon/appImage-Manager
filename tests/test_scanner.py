@@ -14,6 +14,16 @@ class FakeInspector:
 
 
 class ScannerTests(unittest.TestCase):
+    def test_invalidate_discards_cached_metadata_for_replaced_appimage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "demo.AppImage"
+            image.write_bytes(b"fixture")
+            scanner = AppImageScanner(FakeInspector())
+            key = str(image.resolve())
+            scanner._metadata_cache[key] = (1, 2, 3, AppImageMetadata(path=image, name="Old"))
+            scanner.invalidate(image)
+            self.assertNotIn(key, scanner._metadata_cache)
+
     def test_classifies_connected_entry(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
