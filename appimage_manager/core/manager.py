@@ -39,7 +39,9 @@ class AppImageManager:
             document = DesktopDocument.empty()
 
         values["Name"] = values.get("Name") or record.metadata.name
-        values["Exec"] = values.get("Exec") or desktop_exec_for_path(record.path)
+        # Ignore stale or application-internal commands such as "deckcraft %F".
+        # The desktop entry must execute this AppImage directly, with no field codes.
+        values["Exec"] = desktop_exec_for_path(record.path.expanduser().resolve())
         values["Comment"] = values.get("Comment") or record.metadata.comment
         values["Categories"] = values.get("Categories") or record.metadata.categories
 
@@ -139,8 +141,8 @@ class AppImageManager:
         clean_values = {key: str(value).strip() for key, value in values.items() if value is not None}
         clean_values["Type"] = "Application"
         clean_values["X-AppImage-Path"] = str(image_path)
-        if not clean_values.get("Exec"):
-            clean_values["Exec"] = desktop_exec_for_path(image_path)
+        # Exec is application-managed and cannot be overridden by form/raw metadata.
+        clean_values["Exec"] = desktop_exec_for_path(image_path)
         if icon_source:
             clean_values["Icon"] = str(self.store_icon_file(icon_source, image_path))
         elif clean_values.get("Icon"):
