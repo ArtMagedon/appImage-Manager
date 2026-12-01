@@ -26,9 +26,18 @@ class DesktopEntryTests(unittest.TestCase):
         self.assertIn("[Desktop Action NewWindow]", doc.text)
         self.assertIn("Name=New window", doc.text)
 
-    def test_exec_quotes_paths_with_spaces(self):
-        value = desktop_exec_for_path(__import__("pathlib").Path("/home/user/Apps/Example App.AppImage"))
-        self.assertEqual(exec_tokens(value)[0], "/home/user/Apps/Example App.AppImage")
+    def test_exec_is_a_single_absolute_appimage_path_without_field_codes(self):
+        path = Path("/home/user/Apps/DeckCraft.AppImage")
+        value = desktop_exec_for_path(path)
+        self.assertEqual(value, '"/home/user/Apps/DeckCraft.AppImage"')
+        self.assertEqual(exec_tokens(value), [str(path)])
+        self.assertNotIn("%F", value)
+        self.assertNotIn("%U", value)
+
+    def test_exec_escapes_percent_and_shell_metacharacters(self):
+        path = Path('/home/user/Apps/100% $tool `build`.AppImage')
+        value = desktop_exec_for_path(path)
+        self.assertEqual(exec_tokens(value), [str(path)])
 
     def test_missing_group_is_reported(self):
         _, errors = parse_desktop_text("Name=bad\n")
