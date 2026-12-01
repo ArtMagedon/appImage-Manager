@@ -19,7 +19,7 @@ from appimage_manager.core.config import Settings
 from appimage_manager.core.desktop_entry import DesktopDocument, desktop_exec_for_path
 from appimage_manager.core.manager import AppImageManager, FORM_FIELDS
 from appimage_manager.core.migration import MigrationSummary, StorageMigrator
-from appimage_manager.core.scanner import AppImageScanner, AppRecord
+from appimage_manager.core.scanner import AppImageScanner, AppRecord, ScanCancelled
 from appimage_manager.core.transfer import AppImageTransfer
 from appimage_manager.i18n import language_for, translator
 
@@ -108,8 +108,10 @@ class MainWindow(Adw.ApplicationWindow):
         self._task_progress_window: Gtk.Window | None = None
         self._task_progress_label: Gtk.Label | None = None
         self._task_progress_bar: Gtk.ProgressBar | None = None
+        self._task_cancel_button: Gtk.Button | None = None
         self._task_pulse_timeout = 0
         self._full_scan_active = False
+        self._full_scan_cancel_event: threading.Event | None = None
         self._scanner_results_box: Gtk.Box | None = None
         self._scanner_status: Gtk.Label | None = None
         self._scanner_paths: list[Path] = []
@@ -365,7 +367,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.open_editor(record)
         return GLib.SOURCE_REMOVE
 
-    def _show_task_progress(self, title: str, message: str) -> None:
+    def _show_task_progress(self, title: str, message: str, on_cancel=None) -> None:
         window = Gtk.Window(title=title)
         window.set_transient_for(self)
         window.set_modal(True)
@@ -385,6 +387,16 @@ class MainWindow(Adw.ApplicationWindow):
         progress.set_pulse_step(0.035)
         content.append(label)
         content.append(progress)
+        self._task_cancel_button = None
+        if on_cancel:
+            actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            actions.set_halign(Gtk.Align.END)
+            cancel = Gtk.Button(label=self.t("cancel_scan"))
+            cancel.add_css_class("destructive-action")
+            cancel.connect("clicked", on_cancel)
+            actions.append(cancel)
+            content.append(actions)
+            self._task_cancel_button = cancel
         window.set_child(content)
         self._task_progress_window = window
         self._task_progress_label = label
@@ -425,6 +437,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._task_progress_window = None
         self._task_progress_label = None
         self._task_progress_bar = None
+        self._task_cancel_button = None
 
     def show_scanner(self) -> None:
         self._settings_return_to = "overview"
@@ -473,7 +486,13 @@ class MainWindow(Adw.ApplicationWindow):
             return
         self._full_scan_active = True
         self._scanner_paths = []
-        self._show_task_progress(self.t("scanner_title"), self.t("scan_in_progress"))
+        cancel_event = threading.Event()
+        self._full_scan_cancel_event = cancel_event
+        self._show_task_progress(
+            self.t("scanner_title"),
+            self.t("scan_in_progress"),
+            on_cancel=self._cancel_full_scan,
+        )
         last_update = 0.0
 
         def report(directory: str) -> None:
@@ -491,16 +510,48 @@ class MainWindow(Adw.ApplicationWindow):
                     exclude_dir=self.settings.appimage_dir,
                     root="/",
                     progress=report,
+                    cancel_event=cancel_event,
                 )
+            except ScanCancelled:
+                paths = []
             except Exception as exc:
                 error = str(exc)
-            GLib.idle_add(self._finish_full_scan, paths, error)
+            GLib.idle_add(
+                self._finish_full_scan,
+                paths,
+                error,
+                cancel_event.is_set(),
+            )
 
         threading.Thread(target=worker, name="appimage-full-scan", daemon=True).start()
 
-    def _finish_full_scan(self, paths: list[Path], error: str | None) -> bool:
+    def _cancel_full_scan(self, *_args) -> None:
+        if not self._full_scan_active or not self._full_scan_cancel_event:
+            return
+        self._full_scan_cancel_event.set()
+        if self._task_cancel_button:
+            self._task_cancel_button.set_sensitive(False)
+            self._task_cancel_button.set_label(self.t("scan_stopping"))
+        if self._task_progress_label:
+            self._task_progress_label.set_text(self.t("scan_stopping"))
+
+    def _finish_full_scan(
+        self,
+        paths: list[Path],
+        error: str | None,
+        cancelled: bool = False,
+    ) -> bool:
+        if self._full_scan_cancel_event and self._full_scan_cancel_event.is_set():
+            cancelled = True
         self._full_scan_active = False
+        self._full_scan_cancel_event = None
         self._hide_task_progress()
+        if cancelled:
+            self._scanner_paths = []
+            self._render_scanner_results()
+            if self._scanner_status:
+                self._scanner_status.set_text(self.t("scan_cancelled"))
+            return GLib.SOURCE_REMOVE
         if error:
             if self._scanner_status:
                 self._scanner_status.set_text(f"{self.t('scan_failed')}: {self._localize_error(error)}")
