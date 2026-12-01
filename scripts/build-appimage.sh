@@ -12,9 +12,14 @@ if [[ "$ARCH" != "x86_64" ]]; then
   exit 1
 fi
 
-APPIMAGE_VERSION="$(sed -nE 's/^version = "([^"]+)".*/\1/p' "$ROOT/pyproject.toml" | head -n1)"
+PROJECT_VERSION="$(sed -nE 's/^version = "([^"]+)".*/\1/p' "$ROOT/pyproject.toml" | head -n1)"
+APPIMAGE_VERSION="${APPIMAGE_VERSION:-$PROJECT_VERSION}"
 if [[ -z "$APPIMAGE_VERSION" ]]; then
-  echo "Не удалось определить версию из pyproject.toml." >&2
+  echo "Не удалось определить версию из pyproject.toml и переменной APPIMAGE_VERSION." >&2
+  exit 1
+fi
+if [[ ! "$APPIMAGE_VERSION" =~ ^[A-Za-z0-9._+-]+$ ]]; then
+  echo "Недопустимый формат версии AppImage: $APPIMAGE_VERSION" >&2
   exit 1
 fi
 
