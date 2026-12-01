@@ -86,18 +86,26 @@ class AppImageFileListingTests(unittest.TestCase):
     def test_normalizes_squashfs_root_and_dot_prefix(self):
         with patch(
             "appimage_manager.core.appimage.subprocess.run",
-            return_value=subprocess.CompletedProcess(
-                args=["unsquashfs"],
-                returncode=0,
-                stdout=(
-                    "Parallel unsquashfs: Using 4 processors\n"
-                    "squashfs-root\n"
-                    "squashfs-root/./sample.desktop\n"
-                    "squashfs-root/usr/share/metainfo/sample.metainfo.xml\n"
-                    "squashfs-root/usr/share/applications\n"
+            side_effect=[
+                subprocess.CompletedProcess(
+                    args=["sample.AppImage", "--appimage-offset"],
+                    returncode=0,
+                    stdout="4096\\n",
+                    stderr="",
                 ),
-                stderr="",
-            ),
+                subprocess.CompletedProcess(
+                    args=["unsquashfs"],
+                    returncode=0,
+                    stdout=(
+                        "Parallel unsquashfs: Using 4 processors\\n"
+                        "squashfs-root\\n"
+                        "squashfs-root/./sample.desktop\\n"
+                        "squashfs-root/usr/share/metainfo/sample.metainfo.xml\\n"
+                        "squashfs-root/usr/share/applications\\n"
+                    ),
+                    stderr="",
+                ),
+            ],
         ):
             result = AppImageInspector()._list_files(Path("/tmp/sample.AppImage"))
         self.assertEqual(
