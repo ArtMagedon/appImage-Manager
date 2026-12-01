@@ -3,6 +3,7 @@ script:
   - install -d "$TARGET_APPDIR/usr/lib/python3/dist-packages" "$TARGET_APPDIR/usr/bin" "$TARGET_APPDIR/usr/share/applications" "$TARGET_APPDIR/usr/share/icons/hicolor/scalable/apps" "$TARGET_APPDIR/usr/share/metainfo"
   - cp -a "$SOURCE_DIR/../../appimage_manager" "$TARGET_APPDIR/usr/lib/python3/dist-packages/"
   - find "$TARGET_APPDIR/usr/lib/python3/dist-packages/appimage_manager" -type d -name __pycache__ -prune -exec rm -rf {} +
+  - install -m 0755 "$SOURCE_DIR/../../data/appimage-manager-appimage.sh" "$TARGET_APPDIR/usr/bin/appimage-manager"
   - install -m 0644 "$SOURCE_DIR/../../data/org.mikosmart.AppImageManager.desktop" "$TARGET_APPDIR/usr/share/applications/org.mikosmart.AppImageManager.desktop"
   - install -m 0644 "$SOURCE_DIR/../../data/org.mikosmart.AppImageManager.svg" "$TARGET_APPDIR/usr/share/icons/hicolor/scalable/apps/org.mikosmart.AppImageManager.svg"
   - install -m 0644 "$SOURCE_DIR/../../data/org.mikosmart.AppImageManager.metainfo.xml" "$TARGET_APPDIR/usr/share/metainfo/org.mikosmart.AppImageManager.metainfo.xml"
