@@ -167,8 +167,13 @@ class AppImageInspector:
             capture_output=True,
             text=True,
             timeout=self.timeout,
-            check=True,
+            check=False,
         )
+        if process.returncode:
+            diagnostic = (process.stderr or process.stdout or "").strip()
+            raise RuntimeError(
+                diagnostic or f"unsquashfs завершился с кодом {process.returncode}"
+            )
         found: list[str] = []
         for line in process.stdout.splitlines():
             item = line.strip()
