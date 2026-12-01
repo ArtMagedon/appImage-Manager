@@ -412,6 +412,8 @@ class MainWindow(Adw.ApplicationWindow):
         return GLib.SOURCE_CONTINUE
 
     def _update_task_progress(self, fraction: float, message: str) -> bool:
+        if message.startswith("scan:") and self._full_scan_cancel_event and self._full_scan_cancel_event.is_set():
+            return GLib.SOURCE_REMOVE
         if self._task_progress_bar and fraction > 0:
             self._task_progress_bar.set_fraction(min(1.0, fraction))
             self._task_progress_bar.set_text(f"{int(min(1.0, fraction) * 100)}%")
