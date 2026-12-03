@@ -19,6 +19,8 @@ class ManagerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             normalize_desktop_filename("../My App")
         with self.assertRaises(ValueError):
+            normalize_desktop_filename("folder\\\\name")
+        with self.assertRaises(ValueError):
             normalize_desktop_filename("")
 
     def test_new_desktop_entry_uses_capitalized_application_name(self):

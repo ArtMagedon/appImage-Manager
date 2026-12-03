@@ -29,7 +29,7 @@ def default_desktop_filename(program_name: str) -> str:
     name = name[0].upper() + name[1:]
     safe = []
     for character in name:
-        if character in {"/", "\\", "\\0"} or ord(character) < 32:
+        if character in {"/", "\\", "\0"} or ord(character) < 32:
             safe.append("-")
         else:
             safe.append(character)
@@ -171,10 +171,11 @@ class AppImageManager:
         base = desktop_dir / default_desktop_filename(program_name)
         if base.exists():
             app_name = default_desktop_filename(record.path.stem)[:-8]
-            base = desktop_dir / f"{base.stem} ({app_name}).desktop"
+            unique_stem = f"{base.stem} ({app_name})"
+            base = desktop_dir / f"{unique_stem}.desktop"
             counter = 2
             while base.exists():
-                base = desktop_dir / f"{desktop_dir.stem} ({app_name} {counter}).desktop"
+                base = desktop_dir / f"{unique_stem} {counter}.desktop"
                 counter += 1
         return base
 
