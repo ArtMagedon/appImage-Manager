@@ -7,6 +7,18 @@ from pathlib import Path
 from typing import Any
 
 
+DESKTOP_REQUIRED_FIELDS = ("Type", "Name", "Exec", "Icon", "Terminal")
+DESKTOP_OPTIONAL_FIELDS = (
+    "GenericName",
+    "Comment",
+    "Path",
+    "Categories",
+    "Keywords",
+    "StartupWMClass",
+    "MimeType",
+)
+
+
 @dataclass
 class Settings:
     appimage_dir: str = ""
@@ -19,7 +31,7 @@ class Settings:
     backup_desktop: bool = True
     show_hidden_info: bool = False
     check_executable: bool = True
-    required_fields: list[str] = field(default_factory=lambda: ["Name", "Exec", "Icon"])
+    desktop_fields: list[str] = field(default_factory=lambda: list(DESKTOP_OPTIONAL_FIELDS))
     multiple_desktop_policy: str = "manual"  # manual, newest
 
     @classmethod
@@ -46,12 +58,13 @@ class Settings:
             result = cls(**{**asdict(defaults), **valid})
         except TypeError:
             return defaults
-        result.required_fields = [
-            key for key in result.required_fields
-            if key in {"Name", "GenericName", "Exec", "Icon", "Comment", "Path", "Categories", "Keywords", "StartupWMClass", "MimeType"}
-        ]
-        if not result.required_fields:
-            result.required_fields = ["Name", "Exec", "Icon"]
+        if not isinstance(result.desktop_fields, list):
+            result.desktop_fields = list(DESKTOP_OPTIONAL_FIELDS)
+        else:
+            result.desktop_fields = list(dict.fromkeys(
+                key for key in result.desktop_fields
+                if isinstance(key, str) and key in DESKTOP_OPTIONAL_FIELDS
+            ))
         if result.language not in {"system", "ru", "en"}:
             result.language = "system"
         if result.theme not in {"system", "light", "dark"}:

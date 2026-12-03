@@ -25,7 +25,7 @@ class ManagerTests(unittest.TestCase):
             icon.write_bytes(b"fake-png")
             settings = Settings(
                 appimage_dir=str(images), desktop_dir=str(desktops), icons_dir=str(icons),
-                backup_desktop=True, required_fields=["Name", "Exec", "Icon"],
+                backup_desktop=True,
             )
             metadata = AppImageMetadata(path=image, name="Demo", version="1.2.3", executable=True)
             record = AppRecord(path=image, metadata=metadata, status="unlinked")
@@ -44,6 +44,7 @@ class ManagerTests(unittest.TestCase):
             self.assertIn("X-AppImage-Path=", text)
             self.assertIn(str(icons), text)
             self.assertIn(f'Exec="{image.resolve()}"', text)
+            self.assertIn("Terminal=false", text)
             self.assertNotIn("%U", text)
             self.assertNotIn("%F", text)
 
@@ -67,21 +68,23 @@ class ManagerTests(unittest.TestCase):
             image.chmod(0o755)
             settings = Settings(
                 appimage_dir=str(images), desktop_dir=str(desktops), icons_dir=str(root / "icons"),
-                required_fields=["Name", "Exec"],
+                desktop_fields=[],
             )
             record = AppRecord(
                 path=image,
                 metadata=AppImageMetadata(path=image, name="No Version", executable=True),
                 status="unlinked",
             )
+            icon = root / "no-version.png"
+            icon.write_bytes(b"fixture")
             target = AppImageManager(settings).save(
                 record,
-                {"Name": "No Version", "Exec": f'"{image}" %U'},
+                {"Name": "No Version", "Exec": f'"{image}" %U', "Icon": str(icon)},
                 "[Desktop Entry]\nType=Application\n",
             )
             self.assertNotIn("X-AppImage-Version=", target.read_text(encoding="utf-8"))
 
-    def test_icon_can_be_optional_when_settings_allow_it(self):
+    def test_icon_remains_mandatory_when_optional_fields_are_disabled(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             images = root / "Applications"
@@ -92,20 +95,66 @@ class ManagerTests(unittest.TestCase):
             image.chmod(0o755)
             settings = Settings(
                 appimage_dir=str(images), desktop_dir=str(desktops), icons_dir=str(root / "icons"),
-                required_fields=["Name", "Exec"],
+                desktop_fields=[],
             )
             record = AppRecord(
                 path=image,
                 metadata=AppImageMetadata(path=image, name="No Icon", executable=True),
                 status="unlinked",
             )
+            with self.assertRaisesRegex(ValueError, "Icon"):
+                AppImageManager(settings).save(
+                    record,
+                    {"Name": "No Icon", "Exec": f'"{image}" %U', "Icon": ""},
+                    "[Desktop Entry]\nType=Application\n",
+                )
+
+    def test_disabled_optional_fields_are_removed_but_mandatory_fields_are_written(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            images = root / "Applications"
+            desktops = root / "applications"
+            images.mkdir()
+            desktops.mkdir()
+            image = images / "Demo.AppImage"
+            image.write_bytes(b"fixture")
+            image.chmod(0o755)
+            icon = root / "demo.png"
+            icon.write_bytes(b"fixture")
+            settings = Settings(
+                appimage_dir=str(images), desktop_dir=str(desktops), icons_dir=str(root / "icons"),
+                desktop_fields=[],
+            )
+            record = AppRecord(
+                path=image,
+                metadata=AppImageMetadata(path=image, name="Demo", executable=True),
+                status="unlinked",
+            )
+            raw = (
+                "[Desktop Entry]\nType=Application\nName=Demo\n"
+                f"Icon={icon}\nExec=\"{image.resolve()}\"\nTerminal=false\n"
+                "Comment=Remove this field\nCategories=Utility;\nX-Custom=preserve\n"
+            )
             target = AppImageManager(settings).save(
                 record,
-                {"Name": "No Icon", "Exec": f'"{image}" %U', "Icon": ""},
-                "[Desktop Entry]\nType=Application\n",
+                {
+                    "Name": "Demo",
+                    "Exec": f'"{image}" %U',
+                    "Icon": str(icon),
+                    "Comment": "Remove this field",
+                    "Categories": "Utility;",
+                },
+                raw,
             )
-            self.assertTrue(target.is_file())
-            self.assertIn("Exec=", target.read_text(encoding="utf-8"))
+            text = target.read_text(encoding="utf-8")
+            self.assertIn("Type=Application", text)
+            self.assertIn("Name=Demo", text)
+            self.assertIn("Exec=", text)
+            self.assertIn("Icon=", text)
+            self.assertIn("Terminal=false", text)
+            self.assertNotIn("Comment=", text)
+            self.assertNotIn("Categories=", text)
+            self.assertIn("X-Custom=preserve", text)
 
 
     def test_load_document_replaces_embedded_exec_with_appimage_path(self):

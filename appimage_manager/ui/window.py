@@ -15,7 +15,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 
 from appimage_manager.core.appimage import AppImageMetadata
-from appimage_manager.core.config import Settings
+from appimage_manager.core.config import DESKTOP_OPTIONAL_FIELDS, DESKTOP_REQUIRED_FIELDS, Settings
 from appimage_manager.core.desktop_entry import DesktopDocument, desktop_exec_for_path
 from appimage_manager.core.manager import AppImageManager, FORM_FIELDS
 from appimage_manager.core.migration import MigrationSummary, StorageMigrator
@@ -1269,10 +1269,13 @@ class MainWindow(Adw.ApplicationWindow):
         start, end = self._raw_buffer.get_bounds()
         text = self._raw_buffer.get_text(start, end, True)
         document = DesktopDocument(text)
+        existing_values, _errors = document.values()
         values = {key: entry.get_text() for key, entry in self._field_entries.items()}
         if self._icon_path_entry:
             values["Icon"] = self._icon_path_entry.get_text()
         values["Type"] = "Application"
+        terminal_value = existing_values.get("Terminal", "false").strip().lower()
+        values["Terminal"] = terminal_value if terminal_value in {"true", "false"} else "false"
         if self.current_record:
             values["Exec"] = desktop_exec_for_path(self.current_record.path.resolve())
         document.update(values)
@@ -1302,12 +1305,22 @@ class MainWindow(Adw.ApplicationWindow):
         if errors:
             self._show_validation(errors)
             return GLib.SOURCE_REMOVE
+        forced_updates: dict[str, str] = {}
+        if values.get("Type") != "Application":
+            forced_updates["Type"] = "Application"
+        terminal_value = values.get("Terminal", "false").strip().lower()
+        if terminal_value not in {"true", "false"}:
+            terminal_value = "false"
+        if values.get("Terminal") != terminal_value:
+            forced_updates["Terminal"] = terminal_value
         if self.current_record:
             expected_exec = desktop_exec_for_path(self.current_record.path.resolve())
             if values.get("Exec") != expected_exec:
-                document.update({"Exec": expected_exec})
-                text = document.text
-                values, _errors = document.values()
+                forced_updates["Exec"] = expected_exec
+        if forced_updates:
+            document.update(forced_updates)
+            text = document.text
+            values, _errors = document.values()
         self._syncing = True
         if text != self._raw_buffer.get_text(start, end, True):
             self._raw_buffer.set_text(text)
@@ -1323,11 +1336,15 @@ class MainWindow(Adw.ApplicationWindow):
         if errors:
             self._show_validation(errors)
             return
-        for field in self.settings.required_fields:
+        for field in ("Name", "Exec", "Terminal"):
             if not values.get(field, "").strip():
                 errors.append(self._required_message(field))
-        if "Icon" in self.settings.required_fields and not values.get("Icon", "").strip():
+        if not values.get("Icon", "").strip():
             errors.append(self.t("icon_not_selected"))
+        if values.get("Type") != "Application":
+            errors.append("Type должен иметь значение Application")
+        if values.get("Terminal", "").strip() not in {"true", "false"}:
+            errors.append("Поле Terminal должно иметь значение true или false")
         if errors:
             self._show_validation(errors)
         elif self._validation_label:
@@ -1675,7 +1692,7 @@ class MainWindow(Adw.ApplicationWindow):
         back_button.connect("clicked", lambda *_: self._return_from_settings())
         content.append(back_button)
 
-        paths_section = self._section(self.t("settings"))
+        paths_section = self._section(self.t("storage_section"))
         self._settings_widgets = {}
         self._switches = {}
         for setting_key, label_key in [
@@ -1690,35 +1707,55 @@ class MainWindow(Adw.ApplicationWindow):
         paths_section.append(reset)
         content.append(paths_section)
 
-        required = self._section(self.t("required_fields"))
-        self._required_checks = {}
-        for key, title in [
-            ("Name", "Name"), ("GenericName", self.t("generic_name")), ("Exec", "Exec"),
-            ("Icon", "Icon"), ("Comment", self.t("comment")), ("Path", self.t("path")),
-            ("Categories", self.t("categories")), ("Keywords", self.t("keywords")),
-            ("StartupWMClass", "StartupWMClass"), ("MimeType", self.t("mime")),
-        ]:
-            check = Gtk.CheckButton(label=title)
-            check.set_active(key in self.settings.required_fields)
-            self._required_checks[key] = check
-            required.append(check)
-        content.append(required)
+        desktop_fields = self._section(self.t("desktop_fields_section"))
+        fields_help = Gtk.Label(label=self.t("desktop_fields_help"))
+        fields_help.set_xalign(0)
+        fields_help.set_wrap(True)
+        fields_help.add_css_class("dim-label")
+        desktop_fields.append(fields_help)
+        self._desktop_field_checks = {}
+        field_titles = {
+            "Type": "Type",
+            "Name": "Name",
+            "Exec": "Exec",
+            "Icon": self.t("icon_field"),
+            "Terminal": self.t("terminal_field"),
+            "GenericName": self.t("generic_name"),
+            "Comment": self.t("comment"),
+            "Path": self.t("path"),
+            "Categories": self.t("categories"),
+            "Keywords": self.t("keywords"),
+            "StartupWMClass": "StartupWMClass",
+            "MimeType": self.t("mime"),
+        }
+        for key in DESKTOP_REQUIRED_FIELDS + DESKTOP_OPTIONAL_FIELDS:
+            check = Gtk.CheckButton(label=field_titles[key])
+            required_field = key in DESKTOP_REQUIRED_FIELDS
+            check.set_active(required_field or key in self.settings.desktop_fields)
+            if required_field:
+                check.set_sensitive(False)
+            self._desktop_field_checks[key] = check
+            desktop_fields.append(check)
+        content.append(desktop_fields)
 
-        behavior = self._section(self.t("settings"))
+        behavior = self._section(self.t("behavior_section"))
         behavior.append(self._switch_row("auto_refresh", self.t("automatic_update"), self.settings.auto_refresh))
         behavior.append(self._switch_row("backup_desktop", self.t("backups"), self.settings.backup_desktop))
         behavior.append(self._switch_row("check_executable", self.t("check_exec"), self.settings.check_executable))
         behavior.append(self._switch_row("show_hidden_info", self.t("hidden_info"), self.settings.show_hidden_info))
-        content.append(behavior)
-
-        options = self._section(self.t("multi_policy"))
         self._multi_policy_dropdown = self._dropdown(
             [self.t("multi_manual"), self.t("multi_newest")],
             1 if self.settings.multiple_desktop_policy == "newest" else 0,
         )
-        options.append(self._labeled_widget(self.t("multi_policy"), self._multi_policy_dropdown))
-        self._theme_dropdown = self._dropdown([self.t("system"), self.t("light"), self.t("dark")], {"system": 0, "light": 1, "dark": 2}[self.settings.theme])
-        options.append(self._labeled_widget(self.t("theme"), self._theme_dropdown))
+        behavior.append(self._labeled_widget(self.t("multi_policy"), self._multi_policy_dropdown))
+        content.append(behavior)
+
+        appearance = self._section(self.t("appearance_section"))
+        self._theme_dropdown = self._dropdown(
+            [self.t("system"), self.t("light"), self.t("dark")],
+            {"system": 0, "light": 1, "dark": 2}[self.settings.theme],
+        )
+        appearance.append(self._labeled_widget(self.t("theme"), self._theme_dropdown))
         accent_options = [
             self.t("system"),
             "Ubuntu Orange", "Bark", "Sage", "Olive", "Viridian",
@@ -1732,11 +1769,14 @@ class MainWindow(Adw.ApplicationWindow):
         current_accent = self.settings.accent_color if self.settings.accent_color in accent_values else "system"
         self._accent_values = accent_values
         self._accent_dropdown = self._dropdown(accent_options, accent_values.index(current_accent))
-        options.append(self._labeled_widget(self.t("accent_color"), self._accent_dropdown))
+        appearance.append(self._labeled_widget(self.t("accent_color"), self._accent_dropdown))
+        content.append(appearance)
+
+        language_section = self._section(self.t("language_section"))
         lang_index = {"system": 0, "ru": 1, "en": 2}[self.settings.language]
         self._language_dropdown = self._dropdown([self.t("system"), self.t("russian"), self.t("english")], lang_index)
-        options.append(self._labeled_widget(self.t("language"), self._language_dropdown))
-        content.append(options)
+        language_section.append(self._labeled_widget(self.t("language"), self._language_dropdown))
+        content.append(language_section)
 
         save = Gtk.Button(label=self.t("save_settings"))
         save.add_css_class("suggested-action")
@@ -1837,11 +1877,10 @@ class MainWindow(Adw.ApplicationWindow):
         candidate.backup_desktop = self._switches["backup_desktop"].get_active()
         candidate.check_executable = self._switches["check_executable"].get_active()
         candidate.show_hidden_info = self._switches["show_hidden_info"].get_active()
-        candidate.required_fields = [
-            key for key, check in self._required_checks.items() if check.get_active()
+        candidate.desktop_fields = [
+            key for key, check in self._desktop_field_checks.items()
+            if key in DESKTOP_OPTIONAL_FIELDS and check.get_active()
         ]
-        if not candidate.required_fields:
-            candidate.required_fields = ["Name", "Exec", "Icon"]
         candidate.multiple_desktop_policy = (
             "newest" if self._multi_policy_dropdown.get_selected() == 1 else "manual"
         )
@@ -2052,6 +2091,7 @@ class MainWindow(Adw.ApplicationWindow):
             "У AppImage отсутствует право на исполнение": "AppImage is not executable",
             "Не заполнено обязательное поле: ": "Required field is empty: ",
             "Type должен иметь значение Application": "Type must be Application",
+            "Поле Terminal должно иметь значение true или false": "Terminal must be either true or false",
             "Exec не указывает на этот AppImage": "Exec does not point to this AppImage",
             "Иконка не найдена: ": "Icon not found: ",
             "Найдено несколько связанных .desktop-файлов: ": "Multiple matching .desktop files found: ",

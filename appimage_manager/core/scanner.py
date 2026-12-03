@@ -8,7 +8,7 @@ from typing import Callable
 from pathlib import Path
 
 from .appimage import AppImageInspector, AppImageMetadata
-from .config import Settings
+from .config import DESKTOP_REQUIRED_FIELDS, Settings
 from .desktop_entry import exec_tokens, parse_desktop_text
 
 
@@ -207,11 +207,15 @@ class AppImageScanner:
     @staticmethod
     def _validate_desktop(appimage: Path, values: dict[str, str], settings: Settings) -> list[str]:
         errors: list[str] = []
-        for field in settings.required_fields:
+        for field in DESKTOP_REQUIRED_FIELDS:
+            if field == "Type":
+                continue
             if not values.get(field, "").strip():
                 errors.append(f"Не заполнено обязательное поле: {field}")
         if values.get("Type", "") != "Application":
             errors.append("Type должен иметь значение Application")
+        if values.get("Terminal", "").strip() not in {"true", "false"}:
+            errors.append("Поле Terminal должно иметь значение true или false")
         tokens = exec_tokens(values.get("Exec", ""))
         if tokens != [str(appimage.resolve())]:
             errors.append("Поле Exec должно содержать только путь к AppImage")

@@ -39,7 +39,7 @@ class ScannerTests(unittest.TestCase):
             icon = icons / "demo.svg"
             icon.write_text("<svg/>")
             (desktops / "demo.desktop").write_text(
-                "[Desktop Entry]\nType=Application\nName=Demo\n"
+                "[Desktop Entry]\nType=Application\nName=Demo\nTerminal=false\n"
                 f'Icon={icon}\nExec="{image.resolve()}"\nX-AppImage-Path={image.resolve()}\n',
                 encoding="utf-8",
             )
@@ -47,6 +47,28 @@ class ScannerTests(unittest.TestCase):
             records = AppImageScanner(FakeInspector()).scan(settings)
             self.assertEqual(len(records), 1)
             self.assertEqual(records[0].status, "configured")
+
+    def test_missing_terminal_marks_connected_entry_as_problem(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            images = root / "Applications"
+            desktops = root / "desktops"
+            images.mkdir()
+            desktops.mkdir()
+            image = images / "demo.AppImage"
+            image.write_text("placeholder")
+            image.chmod(0o755)
+            icon = root / "demo.svg"
+            icon.write_text("<svg/>")
+            (desktops / "demo.desktop").write_text(
+                "[Desktop Entry]\nType=Application\nName=Demo\n"
+                f'Icon={icon}\nExec="{image.resolve()}"\nX-AppImage-Path={image.resolve()}\n',
+                encoding="utf-8",
+            )
+            settings = Settings(appimage_dir=str(images), desktop_dir=str(desktops), icons_dir=str(root / "icons"))
+            records = AppImageScanner(FakeInspector()).scan(settings)
+            self.assertEqual(records[0].status, "problem")
+            self.assertTrue(any("Terminal" in error for error in records[0].errors))
 
     def test_unlinked_image_is_not_classified_as_problem_if_executable(self):
         with tempfile.TemporaryDirectory() as tmp:

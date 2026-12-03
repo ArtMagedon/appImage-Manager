@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .appimage import AppImageInspector, UNKNOWN_VERSION
-from .config import Settings
+from .config import DESKTOP_REQUIRED_FIELDS, Settings
 from .desktop_entry import DesktopDocument, desktop_exec_for_path, desktop_slug, exec_tokens, required_field_errors
 from .scanner import AppRecord
 
@@ -39,6 +39,9 @@ class AppImageManager:
             document = DesktopDocument.empty()
 
         values["Name"] = values.get("Name") or record.metadata.name
+        values["Type"] = "Application"
+        terminal_value = values.get("Terminal", "false").strip().lower()
+        values["Terminal"] = terminal_value if terminal_value in {"true", "false"} else "false"
         # Ignore stale or application-internal commands such as "deckcraft %F".
         # The desktop entry must execute this AppImage directly, with no field codes.
         values["Exec"] = desktop_exec_for_path(record.path.expanduser().resolve())
@@ -138,9 +141,19 @@ class AppImageManager:
         if not image_path.is_file():
             raise FileNotFoundError(f"AppImage не найден: {image_path}")
 
+        document = DesktopDocument(raw_text)
+        raw_values, parse_errors = document.values()
+        if parse_errors:
+            raise ValueError("Некорректный raw .desktop:\n" + "\n".join(parse_errors))
+
+        terminal_value = raw_values.get("Terminal", "false").strip().lower()
+        if terminal_value not in {"true", "false"}:
+            raise ValueError("Поле Terminal должно иметь значение true или false")
+
         clean_values = {key: str(value).strip() for key, value in values.items() if value is not None}
         clean_values["Type"] = "Application"
         clean_values["X-AppImage-Path"] = str(image_path)
+        clean_values["Terminal"] = terminal_value
         # Exec is application-managed and cannot be overridden by form/raw metadata.
         clean_values["Exec"] = desktop_exec_for_path(image_path)
         if icon_source:
@@ -156,42 +169,45 @@ class AppImageManager:
                 except ValueError:
                     clean_values["Icon"] = str(self.store_icon_file(icon_path, image_path))
 
-        errors = required_field_errors(clean_values, self.settings.required_fields)
+        errors = required_field_errors(clean_values, ("Name", "Exec", "Icon", "Terminal"))
         if errors:
             raise ValueError("\n".join(errors))
-        if not clean_values.get("Exec", "").strip():
-            raise ValueError("Поле Exec обязательно")
         tokens = exec_tokens(clean_values.get("Exec", ""))
         if not any(token.startswith("/") and Path(token).expanduser().resolve() == image_path for token in tokens):
             raise ValueError("Поле Exec должно указывать на выбранный AppImage")
         icon_value = clean_values.get("Icon", "").strip()
-        if "Icon" in self.settings.required_fields and not icon_value:
+        if not icon_value:
             raise ValueError("Выберите иконку или заполните поле Icon")
-        if icon_value and (icon_value.startswith("/") or "/" in icon_value) and not Path(icon_value).expanduser().is_file():
+        if (icon_value.startswith("/") or "/" in icon_value) and not Path(icon_value).expanduser().is_file():
             raise ValueError(f"Файл иконки не найден: {icon_value}")
-
-        document = DesktopDocument(raw_text)
-        _current_values, parse_errors = document.values()
-        if parse_errors:
-            raise ValueError("Некорректный raw .desktop:\n" + "\n".join(parse_errors))
 
         updates: dict[str, str | None] = {
             "Type": "Application",
             "X-AppImage-Path": str(image_path),
+            "Exec": desktop_exec_for_path(image_path),
+            "Terminal": terminal_value,
         }
         if record.metadata.version != UNKNOWN_VERSION:
             updates["X-AppImage-Version"] = record.metadata.version
         for key in FORM_FIELDS + ["Icon"]:
-            if key in clean_values:
-                updates[key] = clean_values[key]
-        # Keep custom/unknown values from the raw editor. Only form fields are updated here.
+            if key in DESKTOP_REQUIRED_FIELDS or key in self.settings.desktop_fields:
+                value = clean_values.get(key, "").strip()
+                updates[key] = value or None
+            else:
+                # Remove disabled fields from existing desktop files as well.
+                updates[key] = None
+
+        # Application-manager metadata and custom raw keys are retained independently
+        # from the selectable standard Desktop Entry fields.
         document.update(updates)
         final_values, final_errors = document.values()
         if final_errors:
             raise ValueError("\n".join(final_errors))
-        errors = required_field_errors(final_values, self.settings.required_fields)
+        errors = required_field_errors(final_values, ("Name", "Exec", "Icon", "Terminal"))
         if errors:
             raise ValueError("\n".join(errors))
+        if final_values.get("Type") != "Application":
+            raise ValueError("Type должен иметь значение Application")
 
         target = self.desktop_target(record, final_values)
         target.parent.mkdir(parents=True, exist_ok=True)
