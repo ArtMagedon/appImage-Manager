@@ -19,6 +19,39 @@ FORM_FIELDS = [
 ]
 
 
+def default_desktop_filename(program_name: str) -> str:
+    """Build a readable .desktop filename from the application's display name."""
+    name = str(program_name or "").strip()
+    if name.lower().endswith(".desktop"):
+        name = name[:-8].rstrip()
+    if not name:
+        name = "AppImage"
+    name = name[0].upper() + name[1:]
+    safe = []
+    for character in name:
+        if character in {"/", "\\", "\\0"} or ord(character) < 32:
+            safe.append("-")
+        else:
+            safe.append(character)
+    name = "".join(safe).strip(" .")
+    return f"{name or 'AppImage'}.desktop"
+
+
+def normalize_desktop_filename(filename: str) -> str:
+    """Validate a user-entered filename and ensure it has the .desktop suffix."""
+    name = str(filename or "").strip()
+    if not name:
+        raise ValueError("Имя файла .desktop не может быть пустым")
+    if any(character in name for character in ("/", "\\")) or any(ord(character) < 32 for character in name):
+        raise ValueError("Имя файла .desktop не должно содержать путь")
+    if name.lower().endswith(".desktop"):
+        name = name[:-8].rstrip()
+    name = name.strip()
+    if not name or name in {".", ".."}:
+        raise ValueError("Имя файла .desktop не может быть пустым")
+    return f"{name}.desktop"
+
+
 class AppImageManager:
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -122,21 +155,37 @@ class AppImageManager:
             icon_dir = icon_dir / category_dir
         return icon_dir / f"{slug}-{identity}{extension}"
 
-    def desktop_target(self, record: AppRecord, values: dict[str, str]) -> Path:
+    def desktop_target(
+        self,
+        record: AppRecord,
+        values: dict[str, str],
+        filename: str | None = None,
+    ) -> Path:
+        desktop_dir = Path(self.settings.desktop_dir).expanduser()
+        if filename is not None:
+            return desktop_dir / normalize_desktop_filename(filename)
         if record.desktop_path:
             return record.desktop_path
-        desktop_dir = Path(self.settings.desktop_dir).expanduser()
-        stem = record.metadata.desktop_id.removesuffix(".desktop") if record.metadata.desktop_id else ""
-        if not stem:
-            stem = desktop_slug(values.get("Name") or record.metadata.name or record.path.stem)
-        base = desktop_dir / f"{desktop_slug(stem)}.desktop"
+
+        program_name = values.get("Name") or record.metadata.name or record.path.stem
+        base = desktop_dir / default_desktop_filename(program_name)
         if base.exists():
-            # Keep unrelated desktop entries intact.
-            suffix = desktop_slug(record.path.stem)
-            base = desktop_dir / f"{desktop_slug(stem)}-{suffix}.desktop"
+            app_name = default_desktop_filename(record.path.stem)[:-8]
+            base = desktop_dir / f"{base.stem} ({app_name}).desktop"
+            counter = 2
+            while base.exists():
+                base = desktop_dir / f"{desktop_dir.stem} ({app_name} {counter}).desktop"
+                counter += 1
         return base
 
-    def save(self, record: AppRecord, values: dict[str, str], raw_text: str, icon_source: Path | None = None) -> Path:
+    def save(
+        self,
+        record: AppRecord,
+        values: dict[str, str],
+        raw_text: str,
+        icon_source: Path | None = None,
+        desktop_filename: str | None = None,
+    ) -> Path:
         image_path = record.path.expanduser().resolve()
         if not image_path.is_file():
             raise FileNotFoundError(f"AppImage не найден: {image_path}")
@@ -209,18 +258,37 @@ class AppImageManager:
         if final_values.get("Type") != "Application":
             raise ValueError("Type должен иметь значение Application")
 
-        target = self.desktop_target(record, final_values)
+        target = self.desktop_target(record, final_values, desktop_filename)
         target.parent.mkdir(parents=True, exist_ok=True)
-        if target.exists() and self.settings.backup_desktop:
-            backup_dir = target.parent / ".appimage-manager-backups"
+        source = record.desktop_path
+        same_source = bool(source and source.resolve() == target.resolve())
+        if target.exists() and not same_source:
+            raise FileExistsError(f"Файл .desktop уже существует: {target.name}")
+
+        backup_source = source if source and source.is_file() and not same_source else target if target.is_file() else None
+        if backup_source and self.settings.backup_desktop:
+            backup_dir = backup_source.parent / ".appimage-manager-backups"
             backup_dir.mkdir(parents=True, exist_ok=True)
             timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-            backup = backup_dir / f"{target.name}.{timestamp}.bak"
-            shutil.copy2(target, backup)
+            backup = backup_dir / f"{backup_source.name}.{timestamp}.bak"
+            shutil.copy2(backup_source, backup)
+
         temporary = target.with_name(target.name + ".tmp")
         temporary.write_text(document.text, encoding="utf-8")
         os.chmod(temporary, 0o644)
         temporary.replace(target)
+
+        if source and source.exists() and not same_source:
+            try:
+                source.unlink()
+            except OSError:
+                # Avoid leaving duplicate entries in the application menu if the
+                # old file cannot be removed after the new one has been written.
+                try:
+                    target.unlink()
+                except OSError:
+                    pass
+                raise
         # Refresh MIME associations when the optional desktop-file-utils package exists.
         updater = shutil.which("update-desktop-database")
         if updater:

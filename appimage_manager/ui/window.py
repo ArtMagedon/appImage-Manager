@@ -17,7 +17,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 from appimage_manager.core.appimage import AppImageMetadata
 from appimage_manager.core.config import DESKTOP_OPTIONAL_FIELDS, DESKTOP_REQUIRED_FIELDS, Settings
 from appimage_manager.core.desktop_entry import DesktopDocument, desktop_exec_for_path
-from appimage_manager.core.manager import AppImageManager, FORM_FIELDS
+from appimage_manager.core.manager import AppImageManager, FORM_FIELDS, default_desktop_filename
 from appimage_manager.core.migration import MigrationSummary, StorageMigrator
 from appimage_manager.core.scanner import AppImageScanner, AppRecord, ScanCancelled
 from appimage_manager.core.transfer import AppImageTransfer
@@ -92,6 +92,8 @@ class MainWindow(Adw.ApplicationWindow):
         self._validation_label: Gtk.Label | None = None
         self._icon_preview: Gtk.Image | None = None
         self._icon_path_entry: Gtk.Entry | None = None
+        self._desktop_filename_entry: Gtk.Entry | None = None
+        self._desktop_filename_manual = False
         self._raw_buffer: Gtk.TextBuffer | None = None
         self._editor_content: Gtk.Box | None = None
         self._editor_scroller: Gtk.ScrolledWindow | None = None
@@ -1057,6 +1059,22 @@ class MainWindow(Adw.ApplicationWindow):
 
         add_appimage_info("image_path", self.t("image_file"), str(self.current_record.path))
         add_appimage_info("desktop_path", self.t("desktop_file"), str(self.current_record.desktop_path) if self.current_record.desktop_path else "—")
+        self._desktop_filename_manual = bool(self.current_record.desktop_path)
+        initial_filename = (
+            self.current_record.desktop_path.name
+            if self.current_record.desktop_path
+            else default_desktop_filename(values.get("Name") or self.current_record.metadata.name or self.current_record.path.stem)
+        )
+        self._desktop_filename_entry = self._add_labeled_entry(
+            info_section, self.t("desktop_filename"), initial_filename
+        )
+        self._desktop_filename_entry.set_placeholder_text(self.t("desktop_filename_placeholder"))
+        self._desktop_filename_entry.connect("changed", self._on_desktop_filename_changed)
+        filename_help = Gtk.Label(label=self.t("desktop_filename_help"))
+        filename_help.set_xalign(0)
+        filename_help.set_wrap(True)
+        filename_help.add_css_class("dim-label")
+        info_section.append(filename_help)
         add_appimage_info("version", self.t("version"), self._display_version(self.current_record.metadata.version))
         add_appimage_info("size", self.t("size"), self._format_size(self.current_record.metadata.size_bytes))
         add_appimage_info(
@@ -1116,6 +1134,8 @@ class MainWindow(Adw.ApplicationWindow):
                 entry.set_tooltip_text(self.t("exec_locked_help"))
             else:
                 entry.connect("changed", self._on_form_changed)
+                if key == "Name":
+                    entry.connect("changed", self._on_application_name_changed)
         self._editor_content.append(general)
 
         appearance = self._section(self.t("appearance"))
@@ -1254,6 +1274,29 @@ class MainWindow(Adw.ApplicationWindow):
         if self._icon_path_entry:
             self._icon_path_entry.set_text(values.get("Icon", ""))
             self._set_icon_preview(values.get("Icon", ""))
+        if (
+            self._desktop_filename_entry
+            and self.current_record
+            and not self.current_record.desktop_path
+            and not self._desktop_filename_manual
+        ):
+            name = values.get("Name") or self.current_record.metadata.name or self.current_record.path.stem
+            self._desktop_filename_entry.set_text(default_desktop_filename(name))
+
+    def _on_application_name_changed(self, *_args) -> None:
+        if self._syncing or self._desktop_filename_manual or not self._desktop_filename_entry:
+            return
+        if self.current_record and not self.current_record.desktop_path:
+            name = self._field_entries["Name"].get_text()
+            if not name.strip():
+                name = self.current_record.metadata.name or self.current_record.path.stem
+            self._syncing = True
+            self._desktop_filename_entry.set_text(default_desktop_filename(name))
+            self._syncing = False
+
+    def _on_desktop_filename_changed(self, *_args) -> None:
+        if not self._syncing:
+            self._desktop_filename_manual = True
 
     def _on_form_changed(self, *_args) -> None:
         if self._syncing:
@@ -1518,8 +1561,19 @@ class MainWindow(Adw.ApplicationWindow):
         values = {key: entry.get_text() for key, entry in self._field_entries.items()}
         if self._icon_path_entry:
             values["Icon"] = self._icon_path_entry.get_text()
+        desktop_filename = (
+            self._desktop_filename_entry.get_text()
+            if self._desktop_filename_entry
+            else None
+        )
         try:
-            target = self.manager.save(self.current_record, values, raw_text, self.current_icon_source)
+            target = self.manager.save(
+                self.current_record,
+                values,
+                raw_text,
+                self.current_icon_source,
+                desktop_filename=desktop_filename,
+            )
         except Exception as exc:
             self.toast(self._localize_error(str(exc)))
             return
@@ -2101,6 +2155,9 @@ class MainWindow(Adw.ApplicationWindow):
             "Поле Exec должно содержать только путь к AppImage": "Exec must contain only the path to the AppImage",
             "Выберите иконку или заполните поле Icon": "Choose an icon or fill in Icon",
             "Файл иконки не найден: ": "Icon file not found: ",
+            "Имя файла .desktop не может быть пустым": "Desktop filename cannot be empty",
+            "Имя файла .desktop не должно содержать путь": "Desktop filename must not contain a path",
+            "Файл .desktop уже существует: ": "A .desktop file already exists: ",
             "Поддерживаются PNG, SVG и XPM": "Supported formats: PNG, SVG and XPM",
             "Некорректный raw .desktop:": "Invalid raw .desktop:",
             "Не найден unsquashfs (пакет squashfs-tools)": "unsquashfs is missing (install squashfs-tools)",

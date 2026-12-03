@@ -31,6 +31,12 @@ STRINGS = {
     "version": {"ru": "Версия из AppImage", "en": "Version from AppImage"},
     "image_file": {"ru": "Файл AppImage", "en": "AppImage file"},
     "desktop_file": {"ru": "Desktop-файл", "en": "Desktop file"},
+    "desktop_filename": {"ru": "Имя файла .desktop", "en": ".desktop filename"},
+    "desktop_filename_placeholder": {"ru": "Например, AppName.desktop", "en": "For example, AppName.desktop"},
+    "desktop_filename_help": {
+        "ru": "Можно указать имя с расширением .desktop или без него. Путь к папке указывать не нужно.",
+        "en": "Enter the name with or without the .desktop extension. Do not include a folder path.",
+    },
     "choose_icon": {"ru": "Выбрать иконку", "en": "Choose icon"},
     "download_icon": {"ru": "Загрузить из интернета", "en": "Download from the internet"},
     "download": {"ru": "Загрузить", "en": "Download"},
